@@ -1,5 +1,8 @@
 import { notFound } from 'next/navigation';
-import { getWorkspace, touchWorkspace } from '@/lib/workspaces/registry';
+import { cookies } from 'next/headers';
+import { getWorkspaceForSession, touchWorkspace } from '@/lib/workspaces/registry';
+import { WORKSPACE_SESSION_COOKIE } from '@/lib/workspaces/session';
+import { hydrateSessionWorkspaces, hydrateWorkspaceDb } from '@/lib/workspaces/persistence';
 import { WorkspaceShell } from '@/components/WorkspaceShell';
 
 // Server entry for a specific workspace. It resolves the workspace record
@@ -14,8 +17,11 @@ export default async function WorkspacePage({
   params: Promise<{ workspaceId: string }>;
 }) {
   const { workspaceId } = await params;
-  const record = getWorkspace(workspaceId);
+  const sessionId = (await cookies()).get(WORKSPACE_SESSION_COOKIE)?.value ?? null;
+  await hydrateSessionWorkspaces(sessionId);
+  const record = getWorkspaceForSession(workspaceId, sessionId);
   if (!record) notFound();
+  await hydrateWorkspaceDb(record);
   touchWorkspace(record.id);
   return (
     <WorkspaceShell

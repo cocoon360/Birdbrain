@@ -30,26 +30,48 @@ interface SelectedUploadFile {
   size: number;
 }
 
+interface FilteredUploadFiles {
+  accepted: SelectedUploadFile[];
+  total: number;
+  skipped: number;
+}
+
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
-  async function upload(fileList: FileList | null) {
-    const files = getReadableFolderFiles(fileList);
+  async function upload(selectedFiles: File[]) {
+    if (selectedFiles.length === 0) {
+      setMessage('No files were selected. If your browser blocks folder upload, try Chrome or Edge.');
+      return;
+    }
+
+    setBusy(true);
+    setMessage(`Selected ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'}. Filtering readable files...`);
+    await waitForPaint();
+
+    const filtered = getReadableFolderFiles(selectedFiles);
+    const files = filtered.accepted;
     if (files.length === 0) {
-      setMessage('Choose a folder with readable text or code files.');
+      setBusy(false);
+      setMessage(
+        `Selected ${filtered.total} file${filtered.total === 1 ? '' : 's'}, but none were readable text/code files.`
+      );
       return;
     }
 
     const totalBytes = files.reduce((sum, item) => sum + item.size, 0);
     if (totalBytes > WEB_UPLOAD_MAX_MB * 1024 * 1024) {
+      setBusy(false);
       setMessage(`Folder is too large for this demo server. Limit: ${WEB_UPLOAD_MAX_MB} MB of readable files.`);
       return;
     }
 
     const workspaceName = getFolderName(files);
-    setBusy(true);
-    setMessage(`Preparing ${files.length} readable file${files.length === 1 ? '' : 's'}...`);
+    setMessage(
+      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ` +
+        `${filtered.skipped} skipped.`
+    );
     try {
       const sessionRes = await fetch('/api/web-upload/session', {
         method: 'POST',
@@ -63,7 +85,6 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       if (!sessionRes.ok) throw new Error(session.error || 'Could not create upload session.');
 
       setMessage(`Uploading ${session.files.length} file${session.files.length === 1 ? '' : 's'}...`);
-      const supabase = getBrowserSupabase();
       await uploadSignedFiles({
         bucket: session.bucket || WEB_UPLOAD_BUCKET,
         selectedFiles: files,
@@ -105,9 +126,13 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     webkitdirectory: '',
     directory: '',
     disabled: busy,
+    onClick: () => {
+      if (!busy) setMessage('Waiting for folder selection...');
+    },
     onChange: (event) => {
-      void upload(event.target.files);
+      const selectedFiles = Array.from(event.currentTarget.files ?? []);
       event.target.value = '';
+      void upload(selectedFiles);
     },
     style: { display: 'none' },
   };
@@ -125,15 +150,24 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
         <input {...folderInputProps} />
       </label>
-      {message && <div style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: 12 }}>{message}</div>}
+      {message && (
+        <div
+          style={{
+            marginTop: 10,
+            color: message.toLowerCase().includes('fail') || message.toLowerCase().includes('error') ? '#e74c9b' : 'var(--text)',
+            fontSize: 12,
+            lineHeight: 1.45,
+          }}
+        >
+          {message}
+        </div>
+      )}
     </div>
   );
 }
 
-function getReadableFolderFiles(fileList: FileList | null): SelectedUploadFile[] {
-  if (!fileList) return [];
-
-  return Array.from(fileList)
+function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
+  const accepted = files
     .map((file) => {
       const browserRelativePath = file.webkitRelativePath || file.name;
       const relativePath = safeUploadRelativePath(browserRelativePath);
@@ -141,6 +175,12 @@ function getReadableFolderFiles(fileList: FileList | null): SelectedUploadFile[]
       return { file, relativePath, size: file.size };
     })
     .filter((file): file is SelectedUploadFile => Boolean(file));
+
+  return {
+    accepted,
+    total: files.length,
+    skipped: files.length - accepted.length,
+  };
 }
 
 function getFolderName(files: SelectedUploadFile[]) {
@@ -181,6 +221,18 @@ async function uploadSignedFiles({
   }
 
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
+}
+
+function waitForPaint() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function uploadButtonStyle(disabled: boolean): React.CSSProperties {

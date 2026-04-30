@@ -36,6 +36,7 @@ const ZERO_BY_KIND: Record<SourceKind, number> = {
   text: 0,
   svg: 0,
   html: 0,
+  pdf: 0,
   code: 0,
 };
 
@@ -51,10 +52,10 @@ function parseBoolMeta(v: string | undefined): boolean {
   return s === '1' || s === 'true' || s === 'yes';
 }
 
-export function runIngestion(
+export async function runIngestion(
   docsRoot: string,
   options: RunIngestionOptions = {}
-): IngestStats {
+): Promise<IngestStats> {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
   const stats: IngestStats = {
@@ -112,7 +113,7 @@ export function runIngestion(
   const parsed: ParsedDocument[] = [];
   for (const file of contentFiles) {
     try {
-      parsed.push(parseIngestableFile(file, docsRoot));
+      parsed.push(await parseIngestableFile(file, docsRoot));
     } catch (err) {
       console.error(`Error parsing ${file.path}:`, err);
     }

@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderBrowserDialog } from './FolderBrowserDialog';
 import { RobotBirdLogo } from './RobotBirdLogo';
 import { WebUploadPanel } from './WebUploadPanel';
 import { isSupabaseUploadConfigured } from '@/lib/supabase/client';
@@ -22,7 +21,7 @@ interface IngestStats {
   added: number;
   updated: number;
   removed: number;
-  by_kind?: { markdown: number; text: number; svg: number; html: number; code?: number };
+  by_kind?: { markdown: number; text: number; svg: number; html: number; pdf?: number; code?: number };
 }
 
 type IngestPhase =
@@ -32,7 +31,7 @@ type IngestPhase =
   | { kind: 'empty'; folder: string; workspaceId: string }
   | { kind: 'error'; folder: string; message: string };
 
-type OpenMode = 'last-opened' | 'web-upload' | 'pick-folder';
+type OpenMode = 'last-opened' | 'web-upload';
 
 const INCLUDE_CODE_LS = 'birdbrain:include-code';
 
@@ -45,10 +44,6 @@ const OPEN_MODE_COPY: Record<OpenMode, { title: string; description: string }> =
     title: 'Upload new folder',
     description: 'Choose a folder from this browser and build a temporary hosted workspace.',
   },
-  'pick-folder': {
-    title: 'Local path ingest',
-    description: 'Browse or paste a path for desktop/local testing against this machine or server.',
-  },
 };
 
 export function WorkspacePicker({
@@ -58,12 +53,9 @@ export function WorkspacePicker({
 }) {
   const router = useRouter();
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>(initialWorkspaces);
-  const [folderInput, setFolderInput] = useState('');
-  const [nameInput, setNameInput] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [openMode, setOpenMode] = useState<OpenMode>('last-opened');
-  const [browserOpen, setBrowserOpen] = useState(false);
   const [phase, setPhase] = useState<IngestPhase>({ kind: 'idle' });
   const [includeCode, setIncludeCode] = useState(true);
   const [pendingRemoveId, setPendingRemoveId] = useState<string | null>(null);
@@ -95,9 +87,9 @@ export function WorkspacePicker({
 
   useEffect(() => {
     if (!mostRecent && openMode === 'last-opened') {
-      setOpenMode(webUploadEnabled ? 'web-upload' : 'pick-folder');
+      setOpenMode('web-upload');
     }
-  }, [mostRecent, openMode, webUploadEnabled]);
+  }, [mostRecent, openMode]);
 
   async function refreshWorkspaces() {
     const res = await fetch('/api/workspaces', { cache: 'no-store' });
@@ -107,46 +99,13 @@ export function WorkspacePicker({
     }
   }
 
+  useEffect(() => {
+    void refreshWorkspaces();
+  }, []);
+
   async function beginAgain() {
     if (openMode === 'last-opened' && mostRecent) {
       await openWorkspace(mostRecent, { ingestFirst: false });
-      return;
-    }
-    await addWorkspace();
-  }
-
-  async function addWorkspace(override?: { folder?: string; name?: string; guidance?: string }) {
-    const folder = (override?.folder ?? folderInput).trim();
-    const name = (override?.name ?? nameInput).trim();
-    const userGuidance = (override?.guidance ?? '').trim();
-    if (!folder) {
-      setMessage('Pick or paste a folder path before adding.');
-      return;
-    }
-    setBusyId('__new__');
-    setMessage('');
-    setPhase({ kind: 'registering', folder });
-    try {
-      const res = await fetch('/api/workspaces', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder_path: folder, name: name || undefined }),
-      });
-      const json = (await res.json()) as { workspace?: WorkspaceRecord; error?: string };
-      if (!res.ok || !json.workspace) {
-        setPhase({
-          kind: 'error',
-          folder,
-          message: json.error ?? 'Could not add workspace.',
-        });
-        return;
-      }
-      setFolderInput('');
-      setNameInput('');
-      await refreshWorkspaces();
-      await openWorkspace(json.workspace, { ingestFirst: true, userGuidance, includeCode });
-    } finally {
-      setBusyId(null);
     }
   }
 
@@ -189,7 +148,7 @@ export function WorkspacePicker({
           added: 0,
           updated: 0,
           removed: 0,
-          by_kind: { markdown: 0, text: 0, svg: 0, html: 0, code: 0 },
+          by_kind: { markdown: 0, text: 0, svg: 0, html: 0, pdf: 0, code: 0 },
         };
         if (stats.total === 0) {
           setPhase({ kind: 'empty', folder: ws.folder_path, workspaceId: ws.id });
@@ -222,7 +181,7 @@ export function WorkspacePicker({
     }
     if (pendingRemoveId !== ws.id) {
       setPendingRemoveId(ws.id);
-      setMessage(`Click remove again to remove ${ws.name} from the picker. The folder and DB stay on disk.`);
+      setMessage(`Click remove again to delete ${ws.name} from this browser's workspace list and clean its hosted data.`);
       return;
     }
     setBusyId(ws.id);
@@ -243,9 +202,7 @@ export function WorkspacePicker({
   }
 
   const busy = busyId !== null;
-  const canBeginAgain =
-    (openMode === 'last-opened' && Boolean(mostRecent)) ||
-    (openMode === 'pick-folder' && folderInput.trim().length > 0);
+  const canBeginAgain = openMode === 'last-opened' && Boolean(mostRecent);
 
   return (
     <div
@@ -352,7 +309,7 @@ export function WorkspacePicker({
           >
             open mode
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
             {(Object.keys(OPEN_MODE_COPY) as OpenMode[]).map((key) => {
               const disabled =
                 (key === 'last-opened' && !mostRecent) ||
@@ -391,120 +348,6 @@ export function WorkspacePicker({
             })}
           </div>
         </div>
-
-        {openMode === 'pick-folder' && (
-          <div style={{ marginTop: space.lg, display: 'grid', gap: 12 }}>
-            <div className="metro-surface" style={{ padding: 14 }}>
-            <div
-              style={{
-                fontSize: '0.62rem',
-                color: '#666',
-                letterSpacing: '0.18em',
-                textTransform: 'uppercase',
-                marginBottom: 10,
-              }}
-            >
-              local/server path ingest
-            </div>
-            {webUploadEnabled && (
-              <p style={{ margin: '0 0 12px', color: 'var(--text-dim)', fontSize: 12, lineHeight: 1.45 }}>
-                Use this for desktop/local testing. On a hosted web deployment, Browse and absolute paths refer
-                to the server environment, not the visitor&apos;s computer.
-              </p>
-            )}
-            <div style={{ display: 'flex', gap: 10, alignItems: 'stretch', flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                placeholder="/absolute/path/to/folder"
-                value={folderInput}
-                onChange={(e) => setFolderInput(e.target.value)}
-                style={{ ...inputStyle, flex: 1, minWidth: 200 }}
-              />
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessage('');
-                    setBrowserOpen(true);
-                  }}
-                  style={secondaryButtonStyle(false)}
-                  title="Pick a folder using the in-app file tree (same in desktop and web)."
-                >
-                  browse
-                </button>
-              </div>
-            </div>
-            <input
-              type="text"
-              placeholder="name (optional)"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              style={{ ...inputStyle, marginTop: 10 }}
-            />
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 16,
-                flexWrap: 'wrap',
-                marginTop: 12,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', flex: 1 }}>
-                <div style={{ fontSize: '0.66rem', color: '#555', lineHeight: 1.45 }}>
-                  Browse, or paste a path.
-                  {' · '}
-                  <span title="Readable: .md .txt .rst .org .adoc .json .yaml .csv .log .toml .ini .html .htm .xml .svg. Binaries, PDFs, images, videos, and dot-folders always skipped. Nothing in your folder is copied or modified.">
-                    md + txt + html + svg only
-                  </span>
-                </div>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    cursor: 'pointer',
-                    fontSize: '0.66rem',
-                    color: '#888',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={includeCode}
-                    onChange={(e) => persistIncludeCode(e.target.checked)}
-                  />
-                  <span title="Also ingest .ts, .py, .rs, .go, .java, .cpp, etc. Still skips node_modules and build folders.">
-                    include source code
-                  </span>
-                </label>
-              </div>
-              <button
-                onClick={beginAgain}
-                disabled={!canBeginAgain || busy}
-                style={{
-                  background: canBeginAgain ? '#00d68f' : '#1a1a1a',
-                  color: canBeginAgain ? '#041015' : '#666',
-                  border: 'none',
-                  padding: '10px 18px',
-                  cursor: !canBeginAgain || busy ? 'not-allowed' : 'pointer',
-                  fontSize: '0.68rem',
-                  letterSpacing: '0.16em',
-                  textTransform: 'uppercase',
-                  fontWeight: 700,
-                  opacity: busy ? 0.7 : 1,
-                  flexShrink: 0,
-                }}
-              >
-                {busy ? 'working…' : 'begin'}
-              </button>
-            </div>
-            {message && (
-              <div style={{ marginTop: 8, fontSize: '0.7rem', color: '#888' }}>{message}</div>
-            )}
-            </div>
-          </div>
-        )}
 
         {openMode === 'web-upload' && webUploadEnabled && (
           <WebUploadPanel onOpenWorkspace={enterWorkspace} />
@@ -571,9 +414,9 @@ export function WorkspacePicker({
 
         {sorted.length === 0 ? (
           <div style={{ fontSize: '0.82rem', color: '#777', lineHeight: 1.7, maxWidth: 460 }}>
-            Pick "begin a new project" on the left and point at a folder of readable files. Bird
-            Brain will register it, ingest the text it can understand, and drop you into the project-map
-            startup screen.
+            Choose "Upload new folder" on the left and select a folder of readable files. Bird
+            Brain will upload what it can understand, build a temporary workspace, and drop you
+            into the project-map startup screen.
           </div>
         ) : (
           <div
@@ -660,23 +503,6 @@ export function WorkspacePicker({
           </div>
         )}
       </div>
-
-      {browserOpen && (
-        <FolderBrowserDialog
-          initialPath={folderInput.trim() || undefined}
-          onCancel={() => setBrowserOpen(false)}
-          onPick={(picked) => {
-            setFolderInput(picked.path);
-            if (!nameInput) setNameInput(picked.name);
-            setBrowserOpen(false);
-            void addWorkspace({
-              folder: picked.path,
-              name: nameInput || picked.name,
-              guidance: picked.guidance,
-            });
-          }}
-        />
-      )}
 
       {phase.kind !== 'idle' && (
         <IngestProgressModal
@@ -881,16 +707,6 @@ function PurposeCard({ title, body }: { title: string; body: string }) {
     </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  background: 'var(--surface)',
-  border: '1px solid var(--border)',
-  color: 'var(--text)',
-  padding: '10px 12px',
-  fontSize: type.body,
-  outline: 'none',
-};
 
 function primaryButtonStyle(busy: boolean): React.CSSProperties {
   return {

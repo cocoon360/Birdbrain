@@ -1,7 +1,7 @@
 const ALLOWED_EXT = new Set([
   '.md', '.markdown', '.mdown', '.txt', '.rst', '.org', '.adoc',
   '.json', '.yaml', '.yml', '.csv', '.tsv', '.log', '.ini', '.toml',
-  '.html', '.htm', '.xml', '.svg',
+  '.html', '.htm', '.xml', '.svg', '.pdf',
   '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs',
   '.py', '.rs', '.go', '.java', '.kt', '.kts', '.swift',
   '.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.hxx',

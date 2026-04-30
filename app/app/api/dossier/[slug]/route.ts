@@ -18,7 +18,7 @@ import {
 } from '@/lib/ai/synthesize';
 import { findPossibleEvidenceConflicts } from '@/lib/ai/evidence-conflicts';
 import { CursorAgentError } from '@/lib/ai/cursor-agent';
-import { EngineError } from '@/lib/engine';
+import { EngineError, isLocalDemoEngineActive } from '@/lib/engine';
 import { withWorkspaceRoute } from '@/lib/workspaces/route';
 
 // Next.js: allow up to 3 minutes for inline LLM synthesis.
@@ -78,7 +78,7 @@ export async function GET(
     const conflictEvidence = getEntityMentions(slug, 12);
     const possible_conflicts = findPossibleEvidenceConflicts(conflictEvidence);
     const precontext = getPrecontextForSlug(slug);
-    const localProvider = getProjectMeta().engine_provider === 'local';
+    const localProvider = isLocalDemoEngineActive(getProjectMeta());
     const demoMode = localProvider && ctx.id === 'demo_mode';
 
     const cached = getCachedDossierForMode(slug, cacheProfile, demoMode);
@@ -248,7 +248,7 @@ export async function POST(
     const evidence = getEntityMentions(slug, 6);
     const conflictEvidence = getEntityMentions(slug, 12);
     const possible_conflicts = findPossibleEvidenceConflicts(conflictEvidence);
-    const localProvider = getProjectMeta().engine_provider === 'local';
+    const localProvider = isLocalDemoEngineActive(getProjectMeta());
     const demoMode = localProvider && ctx.id === 'demo_mode';
 
     const cacheProfile = dossierCacheProfile(profile, synthesisVariant);

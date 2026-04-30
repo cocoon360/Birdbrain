@@ -16,7 +16,7 @@ import {
 import { slugifyPhrase } from '../synthesis/spanify';
 import { coerceParagraph, linkKnownEntities } from '../synthesis/spanify';
 import type { Paragraph } from '../synthesis/types';
-import { getEngineForWorkspace, EngineError } from '../engine';
+import { getEngineForWorkspace, EngineError, isLocalDemoEngineActive } from '../engine';
 import { synthesizePrecontextForSlug } from './precontext';
 
 /** Default dossier pass rewrites prose + emits spans. Spanify fork only segments `precontext_text`. */
@@ -114,7 +114,7 @@ export async function synthesizeForSlug(
   const meta = getProjectMeta();
   const precontext = (getPrecontextForSlug(slug) ?? (await synthesizePrecontextForSlug(slug))) as ConceptPrecontextRow;
 
-  if (meta.engine_provider === 'local') {
+  if (isLocalDemoEngineActive(meta)) {
     const aliasRows = getAllEntitiesWithAliases();
     const linked = linkKnownEntities(
       [{ text: precontext.precontext_text }],
@@ -258,7 +258,7 @@ async function synthesizeSpanifyOnlyFromPrecontext(
     );
   }
 
-  if (meta.engine_provider === 'local') {
+  if (isLocalDemoEngineActive(meta)) {
     const linked = linkKnownEntities(
       [{ text: canonical }],
       aliasRows.map((r) => ({ slug: r.slug, name: r.name, aliases: r.aliases }))

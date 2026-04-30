@@ -1,10 +1,11 @@
-import { getProjectMeta, setProjectEngineConfig } from '../db/queries';
+import { getProjectMeta, setProjectEngineConfig, type ProjectMeta } from '../db/queries';
 import type { Engine, EngineConfig, EngineProvider } from './types';
 import { CursorCliEngine } from './cursor-cli';
 import { OpenAIEngine } from './openai';
 import { AnthropicEngine } from './anthropic';
 import { OllamaEngine } from './ollama';
 import { LocalEngine } from './local';
+import { getCurrentWorkspace } from '../workspaces/context';
 
 // Engine factory + cached resolver. The active engine is stored in
 // project_meta (per workspace) and built on demand. Cache is keyed by the
@@ -17,6 +18,58 @@ const VALID_PROVIDERS: EngineProvider[] = ['local', 'cursor-cli', 'openai', 'ant
 
 export function isEngineProvider(value: string): value is EngineProvider {
   return (VALID_PROVIDERS as string[]).includes(value);
+}
+
+export function isDemoWorkspaceActive(): boolean {
+  return getCurrentWorkspace()?.id === 'demo_mode';
+}
+
+function hostedDefaultProvider(): EngineProvider {
+  const configured = process.env.BIRDBRAIN_HOSTED_ENGINE_PROVIDER?.trim();
+  if (configured && isEngineProvider(configured) && configured !== 'local') return configured;
+  if (process.env.ANTHROPIC_API_KEY) return 'anthropic';
+  if (process.env.OPENAI_API_KEY) return 'openai';
+  return 'anthropic';
+}
+
+function defaultProviderForWorkspace(): EngineProvider {
+  return process.env.VERCEL === '1' ? hostedDefaultProvider() : 'cursor-cli';
+}
+
+function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> {
+  if (provider === 'anthropic') {
+    return {
+      model: process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.ANTHROPIC_MODEL || null,
+      apiKeyEnvVar: process.env.BIRDBRAIN_HOSTED_ENGINE_API_KEY_ENV || 'ANTHROPIC_API_KEY',
+      endpoint: process.env.BIRDBRAIN_HOSTED_ENGINE_ENDPOINT || null,
+    };
+  }
+  if (provider === 'openai') {
+    return {
+      model: process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.OPENAI_MODEL || null,
+      apiKeyEnvVar: process.env.BIRDBRAIN_HOSTED_ENGINE_API_KEY_ENV || 'OPENAI_API_KEY',
+      endpoint: process.env.BIRDBRAIN_HOSTED_ENGINE_ENDPOINT || null,
+    };
+  }
+  return {};
+}
+
+export function resolveWorkspaceEngineConfig(meta: ProjectMeta = getProjectMeta()): EngineConfig {
+  const rawProvider = isEngineProvider(meta.engine_provider) ? meta.engine_provider : 'local';
+  const provider: EngineProvider =
+    rawProvider === 'local' && !isDemoWorkspaceActive() ? defaultProviderForWorkspace() : rawProvider;
+  const envDefaults = envDefaultForProvider(provider);
+
+  return {
+    provider,
+    model: provider === 'local' ? null : meta.engine_model || envDefaults.model || null,
+    endpoint: provider === 'local' ? null : meta.engine_endpoint || envDefaults.endpoint || null,
+    apiKeyEnvVar: provider === 'local' ? null : meta.engine_api_key_env || envDefaults.apiKeyEnvVar || null,
+  };
+}
+
+export function isLocalDemoEngineActive(meta: ProjectMeta = getProjectMeta()): boolean {
+  return resolveWorkspaceEngineConfig(meta).provider === 'local';
 }
 
 export function buildEngine(config: EngineConfig): Engine {
@@ -46,16 +99,7 @@ function cacheKey(config: EngineConfig): string {
 }
 
 export function getEngineForWorkspace(): Engine {
-  const meta = getProjectMeta();
-  const provider: EngineProvider = isEngineProvider(meta.engine_provider)
-    ? meta.engine_provider
-    : 'local';
-  const config: EngineConfig = {
-    provider,
-    model: meta.engine_model || null,
-    endpoint: meta.engine_endpoint || null,
-    apiKeyEnvVar: meta.engine_api_key_env || null,
-  };
+  const config = resolveWorkspaceEngineConfig();
   const key = cacheKey(config);
   const hit = cache.get(key);
   if (hit) return hit;

@@ -9,12 +9,13 @@ import {
 } from '@/lib/db/queries';
 import { synthesizeForSlug } from '@/lib/ai/synthesize';
 import { withWorkspaceRoute } from '@/lib/workspaces/route';
+import { isLocalDemoEngineActive } from '@/lib/engine';
 
 export const maxDuration = 180;
 
 export async function POST(req: NextRequest) {
   return withWorkspaceRoute(req, async () => {
-    if (!getStartupStatus().ready && getProjectMeta().engine_provider !== 'local') {
+    if (!getStartupStatus().ready && !isLocalDemoEngineActive(getProjectMeta())) {
       return NextResponse.json(
         { processed: 0, claimed: 0, queue: getQueueStats('queued'), blocked: true },
         { status: 409 }

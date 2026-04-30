@@ -9,7 +9,17 @@ import type { NextConfig } from "next";
 // probe the filesystem for the cursor-agent binary.
 const nextConfig: NextConfig = {
   ...(process.env.BIRDBRAIN_STANDALONE === "1" ? { output: "standalone" as const } : {}),
+  allowedDevOrigins: getAllowedDevOrigins(),
   serverExternalPackages: ["better-sqlite3"],
 };
 
 export default nextConfig;
+
+function getAllowedDevOrigins() {
+  const configured = (process.env.BIRDBRAIN_ALLOWED_DEV_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return Array.from(new Set([...configured, "192.168.1.100"]));
+}

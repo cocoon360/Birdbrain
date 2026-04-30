@@ -15,6 +15,14 @@ export interface WorkspaceRecord {
   db_path: string;
   created_at: number;
   last_opened_at: number | null;
+  owner_session_id?: string | null;
+  expires_at?: number | null;
+  source_kind?: 'demo' | 'local' | 'web-upload';
+  upload_id?: string | null;
+  storage_bucket?: string | null;
+  storage_prefix?: string | null;
+  db_storage_path?: string | null;
+  retained_bytes?: number | null;
 }
 
 interface RegistryFile {
@@ -99,6 +107,24 @@ function writeRegistry(data: RegistryFile) {
   fs.renameSync(tmp, REGISTRY_PATH);
 }
 
+function nowSeconds() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function isExpired(workspace: WorkspaceRecord, now = nowSeconds()) {
+  return Boolean(workspace.expires_at && workspace.expires_at <= now);
+}
+
+function isDemoWorkspace(workspace: WorkspaceRecord) {
+  return workspace.id === DEMO_MODE_WORKSPACE_ID || workspace.source_kind === 'demo';
+}
+
+export function canAccessWorkspace(workspace: WorkspaceRecord, ownerSessionId: string | null) {
+  if (isExpired(workspace)) return false;
+  if (isDemoWorkspace(workspace)) return true;
+  return Boolean(ownerSessionId && workspace.owner_session_id === ownerSessionId);
+}
+
 function bundledDemoModeDbPath() {
   const explicit = process.env.BIRDBRAIN_DEMO_MODE_DB?.trim();
   const candidates = [
@@ -151,6 +177,9 @@ export function ensureDemoModeWorkspace(): WorkspaceRecord | null {
     db_path: targetDb,
     created_at: now,
     last_opened_at: null,
+    owner_session_id: null,
+    expires_at: null,
+    source_kind: 'demo',
   };
 
   const reg = readRegistry();
@@ -253,6 +282,14 @@ export interface AddWorkspaceInput {
   folderPath: string;
   name?: string;
   dbPath?: string;
+  ownerSessionId?: string | null;
+  expiresAt?: number | null;
+  sourceKind?: WorkspaceRecord['source_kind'];
+  uploadId?: string | null;
+  storageBucket?: string | null;
+  storagePrefix?: string | null;
+  dbStoragePath?: string | null;
+  retainedBytes?: number | null;
 }
 
 export function addWorkspace(input: AddWorkspaceInput): WorkspaceRecord {
@@ -274,6 +311,14 @@ export function addWorkspace(input: AddWorkspaceInput): WorkspaceRecord {
     db_path: path.resolve(input.dbPath ?? appOwnedDbPathFor(id)),
     created_at: Math.floor(Date.now() / 1000),
     last_opened_at: null,
+    owner_session_id: input.ownerSessionId ?? null,
+    expires_at: input.expiresAt ?? null,
+    source_kind: input.sourceKind ?? 'local',
+    upload_id: input.uploadId ?? null,
+    storage_bucket: input.storageBucket ?? null,
+    storage_prefix: input.storagePrefix ?? null,
+    db_storage_path: input.dbStoragePath ?? null,
+    retained_bytes: input.retainedBytes ?? null,
   };
 
   // Make sure Bird Brain's app-owned DB directory exists. The source folder
@@ -295,6 +340,67 @@ export function removeWorkspace(id: string): boolean {
   return true;
 }
 
+export function removeWorkspaceForSession(id: string, ownerSessionId: string | null): boolean {
+  const workspace = getWorkspace(id);
+  if (!workspace || !canAccessWorkspace(workspace, ownerSessionId) || isDemoWorkspace(workspace)) {
+    return false;
+  }
+  return removeWorkspace(id);
+}
+
+export function removeWorkspaceFiles(workspace: WorkspaceRecord) {
+  if (workspace.source_kind === 'web-upload') {
+    try {
+      fs.rmSync(path.resolve(workspace.folder_path), { recursive: true, force: true });
+    } catch {
+      // best-effort cleanup
+    }
+  }
+  try {
+    fs.rmSync(path.dirname(path.resolve(workspace.db_path)), { recursive: true, force: true });
+  } catch {
+    // best-effort cleanup
+  }
+}
+
+export function listWorkspacesForSession(ownerSessionId: string | null): WorkspaceRecord[] {
+  return listWorkspaces().filter((workspace) => canAccessWorkspace(workspace, ownerSessionId));
+}
+
+export function getWorkspaceForSession(id: string, ownerSessionId: string | null): WorkspaceRecord | null {
+  const workspace = getWorkspace(id);
+  if (!workspace || !canAccessWorkspace(workspace, ownerSessionId)) return null;
+  return workspace;
+}
+
+export function getWorkspaceUsageForSession(ownerSessionId: string | null) {
+  const owned = listWorkspaces().filter(
+    (workspace) => ownerSessionId && workspace.owner_session_id === ownerSessionId && !isExpired(workspace)
+  );
+  return {
+    workspaces: owned.length,
+    bytes: owned.reduce((sum, workspace) => sum + Math.max(0, Number(workspace.retained_bytes || 0)), 0),
+  };
+}
+
+export function cleanupExpiredWorkspaces(): WorkspaceRecord[] {
+  const reg = migrateWorkspaceStorage(readRegistry());
+  const expired = reg.workspaces.filter((workspace) => !isDemoWorkspace(workspace) && isExpired(workspace));
+  if (expired.length === 0) return [];
+
+  const expiredIds = new Set(expired.map((workspace) => workspace.id));
+  writeRegistry({
+    ...reg,
+    workspaces: reg.workspaces.filter((workspace) => !expiredIds.has(workspace.id)),
+  });
+
+  for (const workspace of expired) {
+    removeWorkspaceFiles(workspace);
+  }
+
+  return expired;
+}
+
 export function touchWorkspace(id: string) {
   const reg = migrateWorkspaceStorage(readRegistry());
   const idx = reg.workspaces.findIndex((w) => w.id === id);
@@ -304,6 +410,15 @@ export function touchWorkspace(id: string) {
     last_opened_at: Math.floor(Date.now() / 1000),
   };
   writeRegistry(reg);
+}
+
+export function replaceSessionWorkspaces(ownerSessionId: string, workspaces: WorkspaceRecord[]) {
+  const reg = migrateWorkspaceStorage(readRegistry());
+  const existing = reg.workspaces.filter(
+    (workspace) => workspace.owner_session_id !== ownerSessionId || isDemoWorkspace(workspace)
+  );
+  const incoming = workspaces.filter((workspace) => workspace.owner_session_id === ownerSessionId);
+  writeRegistry({ ...reg, workspaces: [...existing, ...incoming] });
 }
 
 export function renameWorkspace(id: string, name: string): WorkspaceRecord | null {
@@ -353,6 +468,9 @@ export function adoptLegacyWorkspace() {
     db_path: legacyDb,
     created_at: Math.floor(Date.now() / 1000),
     last_opened_at: null,
+    owner_session_id: null,
+    expires_at: null,
+    source_kind: 'local',
   };
   reg.workspaces.push(record);
   writeRegistry(reg);

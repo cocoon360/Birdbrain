@@ -4,7 +4,9 @@ import {
   hasSecretSource,
   listLocalSecretKeys,
   setLocalSecret,
+  setSessionSecret,
 } from '@/lib/engine/secrets';
+import { readWorkspaceSessionId } from '@/lib/workspaces/session';
 
 // Lets the UI report which secrets exist and lets the user store one into
 // the local data/secrets.json fallback. In the desktop build the
@@ -25,7 +27,7 @@ interface PutBody {
 }
 
 export async function PUT(req: NextRequest) {
-  return withWorkspaceRoute(req, async () => {
+  return withWorkspaceRoute(req, async (ctx) => {
     let body: PutBody;
     try {
       body = (await req.json()) as PutBody;
@@ -36,7 +38,15 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'env_var is required' }, { status: 400 });
     }
     try {
-      setLocalSecret(body.env_var, body.value ?? null);
+      const sessionId = readWorkspaceSessionId(req);
+      if (process.env.VERCEL === '1') {
+        if (!sessionId || sessionId !== ctx.owner_session_id) {
+          return NextResponse.json({ error: 'Session-owned workspace is required to store a hosted key.' }, { status: 403 });
+        }
+        setSessionSecret(sessionId, body.env_var, body.value ?? null);
+      } else {
+        setLocalSecret(body.env_var, body.value ?? null);
+      }
     } catch (err) {
       return NextResponse.json(
         {
@@ -52,13 +62,21 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  return withWorkspaceRoute(req, async () => {
+  return withWorkspaceRoute(req, async (ctx) => {
     const url = new URL(req.url);
     const envVar = url.searchParams.get('env_var');
     if (!envVar) {
       return NextResponse.json({ error: 'env_var is required' }, { status: 400 });
     }
-    setLocalSecret(envVar, null);
+    const sessionId = readWorkspaceSessionId(req);
+    if (process.env.VERCEL === '1') {
+      if (!sessionId || sessionId !== ctx.owner_session_id) {
+        return NextResponse.json({ error: 'Session-owned workspace is required to clear a hosted key.' }, { status: 403 });
+      }
+      setSessionSecret(sessionId, envVar, null);
+    } else {
+      setLocalSecret(envVar, null);
+    }
     const status = hasSecretSource(envVar);
     return NextResponse.json({ env_var: envVar, ...status });
   });

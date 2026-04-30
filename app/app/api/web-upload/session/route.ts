@@ -2,8 +2,20 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES } from '@/lib/supabase/server';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
+import {
+  cleanupExpiredWorkspaces,
+  getWorkspaceUsageForSession,
+} from '@/lib/workspaces/registry';
+import { cleanupSupabaseUploadsForWorkspaces } from '@/lib/web-upload/cleanup';
+import { ensureWorkspaceSessionId, setWorkspaceSessionCookie } from '@/lib/workspaces/session';
+import { hydrateSessionWorkspaces } from '@/lib/workspaces/persistence';
 
 export const maxDuration = 30;
+
+const MAX_ACTIVE_WORKSPACES_PER_SESSION = Number(process.env.BIRDBRAIN_MAX_ACTIVE_WORKSPACES_PER_SESSION || 3);
+const MAX_RETAINED_BYTES_PER_SESSION = Number(
+  process.env.BIRDBRAIN_MAX_RETAINED_BYTES_PER_SESSION || 500 * 1024 * 1024
+);
 
 interface SessionBody {
   workspaceName?: string;
@@ -14,11 +26,18 @@ interface SessionBody {
 }
 
 export async function POST(req: NextRequest) {
+  const expired = cleanupExpiredWorkspaces();
+  void cleanupSupabaseUploadsForWorkspaces(expired);
+  const { sessionId } = ensureWorkspaceSessionId(req);
+  await hydrateSessionWorkspaces(sessionId);
+
   let body: SessionBody = {};
   try {
     body = (await req.json()) as SessionBody;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    const res = NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 
   const files = (body.files || [])
@@ -31,15 +50,37 @@ export async function POST(req: NextRequest) {
     );
 
   if (files.length === 0) {
-    return NextResponse.json({ error: 'Choose a folder with readable text or code files.' }, { status: 400 });
+    const res = NextResponse.json({ error: 'Choose a folder with readable text or code files.' }, { status: 400 });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > WEB_UPLOAD_MAX_BYTES) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: `Selected readable files must be smaller than ${Math.floor(WEB_UPLOAD_MAX_BYTES / 1024 / 1024)} MB.` },
       { status: 400 }
     );
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
+  }
+
+  const usage = getWorkspaceUsageForSession(sessionId);
+  if (usage.workspaces >= MAX_ACTIVE_WORKSPACES_PER_SESSION) {
+    const res = NextResponse.json(
+      { error: `This browser already has ${MAX_ACTIVE_WORKSPACES_PER_SESSION} active uploaded workspaces. Remove one before uploading another.` },
+      { status: 429 }
+    );
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
+  }
+  if (usage.bytes + totalBytes > MAX_RETAINED_BYTES_PER_SESSION) {
+    const res = NextResponse.json(
+      { error: `This upload would exceed the browser workspace storage limit of ${Math.floor(MAX_RETAINED_BYTES_PER_SESSION / 1024 / 1024)} MB.` },
+      { status: 429 }
+    );
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 
   try {
@@ -62,18 +103,22 @@ export async function POST(req: NextRequest) {
       };
     }));
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       uploadId,
       bucket: WEB_UPLOAD_BUCKET,
       workspaceName,
       files: signedFiles,
       maxBytes: WEB_UPLOAD_MAX_BYTES,
     });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   } catch (err) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: err instanceof Error ? err.message : 'Supabase upload is not configured.' },
       { status: 500 }
     );
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 }
 

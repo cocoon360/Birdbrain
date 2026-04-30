@@ -9,7 +9,7 @@ import {
   getRelatedEntities,
   upsertPrecontext,
 } from '../db/queries';
-import { getEngineForWorkspace, EngineError } from '../engine';
+import { getEngineForWorkspace, EngineError, isLocalDemoEngineActive } from '../engine';
 
 interface OverviewSnapshot {
   project_summary: string;
@@ -46,7 +46,7 @@ export async function synthesizePrecontextForSlug(slug: string): Promise<Precont
   const overview = getOverviewSnapshot();
   const evidence = getEntityMentions(slug, 5);
   const related = getRelatedEntities(slug, 6);
-  if (meta.engine_provider === 'local') {
+  if (isLocalDemoEngineActive(meta)) {
     return synthesizeLocalPrecontext({
       slug,
       entity,

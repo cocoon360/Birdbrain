@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "test": "npx tsc --noEmit && npx tsx scripts/smoke-tier15.ts ../fixtures/smoke-corpus",
-    "dev": "next dev --webpack",
+    "dev": "next dev --webpack -H 0.0.0.0",
     "build": "next build --webpack",
     "start": "next start",
     "ingest": "tsx scripts/ingest.ts",
@@ -19,6 +19,7 @@
     "better-sqlite3": "^12.9.0",
     "gray-matter": "^4.0.3",
     "next": "16.2.4",
+    "pdf-parse": "^2.4.5",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },

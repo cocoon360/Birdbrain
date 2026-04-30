@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
 
-export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'code';
+export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'pdf' | 'code';
 
 export interface ParsedChunk {
   heading: string | null;
@@ -54,6 +54,7 @@ const TEXT_EXT = new Set([
 ]);
 const SVG_EXT = new Set(['.svg']);
 const HTML_EXT = new Set(['.html', '.htm', '.xml']);
+const PDF_EXT = new Set(['.pdf']);
 
 /** Can be disabled via `walkIngestableFiles(..., { includeCode: false })`. */
 const CODE_EXT = new Set([
@@ -193,6 +194,7 @@ function classifyFile(
   if (TEXT_EXT.has(ext)) return { kind: 'text', ext };
   if (SVG_EXT.has(ext)) return { kind: 'svg', ext };
   if (HTML_EXT.has(ext)) return { kind: 'html', ext };
+  if (PDF_EXT.has(ext)) return { kind: 'pdf', ext };
   if (opts.includeCode && CODE_EXT.has(ext)) return { kind: 'code', ext };
   return null;
 }
@@ -461,6 +463,24 @@ function parseHtmlBody(raw: string, absPath: string): { title: string; body: str
   return { title, body: content };
 }
 
+async function extractPdfBody(absPath: string): Promise<{ title: string; body: string }> {
+  const { PDFParse } = await import('pdf-parse');
+  const parser = new PDFParse({ data: fs.readFileSync(absPath) });
+  try {
+    const result = await parser.getText();
+    return {
+      title: titleFromFilename(absPath),
+      body: result.text
+        .replace(/[ \t\r\f\v]+/g, ' ')
+        .replace(/\n[ \t]+/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
+    };
+  } finally {
+    await parser.destroy();
+  }
+}
+
 function extractSvgBody(raw: string, absPath: string): { title: string; body: string } {
   const titles = collectTagText(raw, 'title');
   const descs = collectTagText(raw, 'desc');
@@ -483,7 +503,7 @@ function extractSvgBody(raw: string, absPath: string): { title: string; body: st
 
 // ── Unified parser ────────────────────────────────────────────────────────────
 
-export function parseIngestableFile(file: IngestableFile, docsRoot: string): ParsedDocument {
+export async function parseIngestableFile(file: IngestableFile, docsRoot: string): Promise<ParsedDocument> {
   const stat = fs.statSync(file.path);
   const relativePath = path.relative(docsRoot, file.path);
   const status = deriveStatus(relativePath);
@@ -547,6 +567,22 @@ export function parseIngestableFile(file: IngestableFile, docsRoot: string): Par
         },
       ];
     }
+  } else if (file.kind === 'pdf') {
+    const { title: pdfTitle, body } = await extractPdfBody(file.path);
+    title = pdfTitle;
+    chunks = body ? chunkPlainText(body) : [];
+    word_count = countWords(body);
+    if (!chunks.length && word_count > 0) {
+      chunks = [
+        {
+          heading: null,
+          heading_level: 0,
+          body,
+          chunk_index: 0,
+          word_count,
+        },
+      ];
+    }
   } else {
     // code
     const raw = fs.readFileSync(file.path, 'utf-8');
@@ -590,7 +626,7 @@ export function parseIngestableFile(file: IngestableFile, docsRoot: string): Par
 
 // Backward-compatible wrapper for the one legacy caller that still uses the
 // markdown-only shape.
-export function parseMarkdownFile(absPath: string, docsRoot: string): ParsedDocument {
+export function parseMarkdownFile(absPath: string, docsRoot: string): Promise<ParsedDocument> {
   return parseIngestableFile(
     { path: absPath, kind: 'markdown', ext: path.extname(absPath).toLowerCase() },
     docsRoot

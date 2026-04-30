@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/lib/workspaces/route';
 import { getProjectMeta } from '@/lib/db/queries';
-import { buildEngine, isEngineProvider, type EngineProvider } from '@/lib/engine';
+import {
+  buildEngine,
+  isEngineProvider,
+  resolveWorkspaceEngineConfig,
+  type EngineProvider,
+} from '@/lib/engine';
 
 // Runs a tiny connectivity check against the provided engine config without
 // persisting it. Merges the request body with saved workspace meta so an
@@ -16,21 +21,24 @@ interface TestBody {
 
 function resolveEngineConfigForTest(body: TestBody) {
   const meta = getProjectMeta();
-  const rawProvider = (body.provider ?? meta.engine_provider ?? 'local').trim();
-  const provider: EngineProvider = isEngineProvider(rawProvider) ? rawProvider : 'local';
+  const saved = resolveWorkspaceEngineConfig(meta);
+  const rawProvider = body.provider?.trim();
+  const provider: EngineProvider = rawProvider
+    ? isEngineProvider(rawProvider) ? rawProvider : 'local'
+    : saved.provider;
 
   const hasExplicitModel = typeof body.model === 'string' && body.model.trim().length > 0;
-  const rawModel = hasExplicitModel ? body.model!.trim() : meta.engine_model?.trim() || null;
+  const rawModel = hasExplicitModel ? body.model!.trim() : saved.model?.trim() || null;
   const model = !rawModel || rawModel === 'no-ai' || provider === 'local' ? null : rawModel;
 
   const hasExplicitEndpoint = typeof body.endpoint === 'string' && body.endpoint.trim().length > 0;
-  const endpoint = hasExplicitEndpoint ? body.endpoint!.trim() : meta.engine_endpoint?.trim() || null;
+  const endpoint = hasExplicitEndpoint ? body.endpoint!.trim() : saved.endpoint?.trim() || null;
 
   const hasExplicitKeyEnv =
     typeof body.api_key_env === 'string' && body.api_key_env.trim().length > 0;
   const apiKeyEnvVar = hasExplicitKeyEnv
     ? body.api_key_env!.trim()
-    : meta.engine_api_key_env?.trim() || null;
+    : saved.apiKeyEnvVar?.trim() || null;
 
   return { provider, model, endpoint, apiKeyEnvVar };
 }
@@ -45,7 +53,8 @@ export async function POST(req: NextRequest) {
     }
 
     const merged = resolveEngineConfigForTest(body);
-    if (merged.provider === 'local' && ctx.id !== 'demo_mode') {
+    const allowLocal = ctx.id === 'demo_mode';
+    if (merged.provider === 'local' && !allowLocal) {
       return NextResponse.json(
         {
           ok: false,

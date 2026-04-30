@@ -20,14 +20,21 @@ for (const f of files) {
   console.log(`  ${f.kind.padEnd(8)} ${f.ext.padEnd(6)} ${f.path}`);
 }
 
-console.log('\nparseIngestableFile output:');
-for (const f of files) {
-  const doc = parseIngestableFile(f, root);
-  console.log(
-    `\n  [${doc.source_kind}] ${doc.title}  (${doc.word_count} words, ${doc.chunks.length} chunk(s))`
-  );
-  doc.chunks.forEach((c) => {
-    const preview = c.body.slice(0, 120).replace(/\s+/g, ' ');
-    console.log(`    #${c.chunk_index} ${c.heading ?? '(no heading)'}: ${preview}${c.body.length > 120 ? '…' : ''}`);
-  });
+async function main() {
+  console.log('\nparseIngestableFile output:');
+  for (const f of files) {
+    const doc = await parseIngestableFile(f, root);
+    console.log(
+      `\n  [${doc.source_kind}] ${doc.title}  (${doc.word_count} words, ${doc.chunks.length} chunk(s))`
+    );
+    doc.chunks.forEach((c) => {
+      const preview = c.body.slice(0, 120).replace(/\s+/g, ' ');
+      console.log(`    #${c.chunk_index} ${c.heading ?? '(no heading)'}: ${preview}${c.body.length > 120 ? '…' : ''}`);
+    });
+  }
 }
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

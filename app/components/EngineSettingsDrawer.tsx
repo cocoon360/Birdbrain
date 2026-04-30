@@ -25,6 +25,7 @@ interface TestResult {
 interface SecretStatus {
   env_var: string;
   env: boolean;
+  session?: boolean;
   local: boolean;
   registered: boolean;
 }
@@ -188,6 +189,7 @@ export function EngineSettingsDrawer({
         setSecretStatus({
           env_var: envVar,
           env: secretStatus?.env ?? false,
+            session: secretStatus?.session ?? false,
           local: secretStatus?.local ?? false,
           registered: Boolean(existing),
         });
@@ -214,6 +216,7 @@ export function EngineSettingsDrawer({
       setSecretStatus({
         env_var: envVar,
         env: secretStatus?.env ?? false,
+        session: secretStatus?.session ?? false,
         local: secretStatus?.local ?? false,
         registered: false,
       });
@@ -612,6 +615,7 @@ export function EngineSettingsDrawer({
                     }}
                   >
                     <SourcePill label="env var" ok={secretStatus?.env ?? false} />
+                    <SourcePill label="this browser" ok={secretStatus?.session ?? false} />
                     <SourcePill label="local file" ok={secretStatus?.local ?? false} />
                     <SourcePill label="keychain" ok={secretStatus?.registered ?? false} />
                   </div>
@@ -623,8 +627,9 @@ export function EngineSettingsDrawer({
                       lineHeight: 1.5,
                     }}
                   >
-                    Local file lives at <code style={{ color: 'var(--text-dim)' }}>data/secrets.json</code>{' '}
-                    with permissions 600. The desktop build overrides this with the OS keychain.
+                    Hosted keys are scoped to this browser's temporary workspace session. Local
+                    desktop/dev keys use <code style={{ color: 'var(--text-dim)' }}>data/secrets.json</code>{' '}
+                    or the OS keychain.
                   </div>
                 </div>
               </>

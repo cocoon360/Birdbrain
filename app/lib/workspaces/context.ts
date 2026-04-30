@@ -1,5 +1,18 @@
 import { AsyncLocalStorage } from 'async_hooks';
-import { getWorkspace, listWorkspaces, adoptLegacyWorkspace, touchWorkspace } from './registry';
+import {
+  adoptLegacyWorkspace,
+  getWorkspace,
+  getWorkspaceForSession,
+  listWorkspacesForSession,
+  touchWorkspace,
+} from './registry';
+import { readWorkspaceSessionId } from './session';
+import {
+  hydrateSessionWorkspaces,
+  hydrateWorkspaceDb,
+  persistSessionWorkspaces,
+  persistWorkspaceDb,
+} from './persistence';
 
 // Request-scoped workspace context. Every HTTP request that touches the DB
 // must run inside runWithWorkspace so getDb() in lib/db/database.ts can
@@ -12,6 +25,10 @@ export interface WorkspaceContext {
   name: string;
   folder_path: string;
   db_path: string;
+  owner_session_id: string | null;
+  source_kind?: 'demo' | 'local' | 'web-upload';
+  storage_bucket?: string | null;
+  db_storage_path?: string | null;
 }
 
 const als = new AsyncLocalStorage<WorkspaceContext>();
@@ -32,16 +49,17 @@ export function resolveWorkspaceContext(req: Request): WorkspaceContext | null {
   adoptLegacyWorkspace();
 
   const url = new URL(req.url);
+  const sessionId = readWorkspaceSessionId(req);
   const headerId = req.headers.get('x-birdbrain-workspace');
   const queryId = url.searchParams.get('ws');
   const candidate = (queryId || headerId || '').trim();
 
   if (candidate) {
-    const record = getWorkspace(candidate);
+    const record = getWorkspaceForSession(candidate, sessionId);
     if (record) return toContext(record);
   }
 
-  const all = listWorkspaces();
+  const all = listWorkspacesForSession(sessionId);
   if (all.length === 0) return null;
 
   // No explicit id on the request → fall back to the most recently opened
@@ -59,12 +77,20 @@ function toContext(record: {
   name: string;
   folder_path: string;
   db_path: string;
+  owner_session_id?: string | null;
+  source_kind?: 'demo' | 'local' | 'web-upload';
+  storage_bucket?: string | null;
+  db_storage_path?: string | null;
 }): WorkspaceContext {
   return {
     id: record.id,
     name: record.name,
     folder_path: record.folder_path,
     db_path: record.db_path,
+    owner_session_id: record.owner_session_id ?? null,
+    source_kind: record.source_kind,
+    storage_bucket: record.storage_bucket ?? null,
+    db_storage_path: record.db_storage_path ?? null,
   };
 }
 
@@ -76,10 +102,16 @@ export async function withWorkspace<T>(
   req: Request,
   fn: (ctx: WorkspaceContext | null) => Promise<T> | T
 ): Promise<T> {
+  const sessionId = readWorkspaceSessionId(req);
+  await hydrateSessionWorkspaces(sessionId);
   const ctx = resolveWorkspaceContext(req);
   if (!ctx) return fn(null);
+  await hydrateWorkspaceDb(ctx);
   touchWorkspace(ctx.id);
-  return als.run(ctx, () => Promise.resolve(fn(ctx)));
+  const result = await als.run(ctx, () => Promise.resolve(fn(ctx)));
+  await persistWorkspaceDb(ctx);
+  await persistSessionWorkspaces(ctx.owner_session_id);
+  return result;
 }
 
 // Variant used by long-running tasks (ingestion, ontology rebuild) that have
@@ -91,6 +123,10 @@ export async function withWorkspaceId<T>(
   adoptLegacyWorkspace();
   const record = getWorkspace(workspaceId);
   if (!record) throw new Error(`Unknown workspace: ${workspaceId}`);
+  await hydrateWorkspaceDb(record);
   const ctx = toContext(record);
-  return als.run(ctx, () => Promise.resolve(fn(ctx)));
+  const result = await als.run(ctx, () => Promise.resolve(fn(ctx)));
+  await persistWorkspaceDb(ctx);
+  await persistSessionWorkspaces(ctx.owner_session_id);
+  return result;
 }

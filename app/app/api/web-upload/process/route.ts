@@ -1,12 +1,23 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSupabase, WEB_UPLOAD_BUCKET } from '@/lib/supabase/server';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
-import { addWorkspace } from '@/lib/workspaces/registry';
+import { webUploadRoot } from '@/lib/web-upload/workspace';
+import { addWorkspace, cleanupExpiredWorkspaces } from '@/lib/workspaces/registry';
 import { withWorkspaceId } from '@/lib/workspaces/context';
 import { runIngestion } from '@/lib/ingest/ingest';
+import {
+  cleanupSupabaseUploadsForWorkspaces,
+  removeSupabaseUploadPrefix,
+} from '@/lib/web-upload/cleanup';
+import { ensureWorkspaceSessionId, setWorkspaceSessionCookie } from '@/lib/workspaces/session';
+import {
+  hydrateSessionWorkspaces,
+  persistSessionWorkspaces,
+  persistWorkspaceDb,
+  workspaceDbStoragePath,
+} from '@/lib/workspaces/persistence';
 
 export const maxDuration = 300;
 
@@ -30,13 +41,21 @@ interface MaterializeStats {
 
 const DEFAULT_MAX_ACCEPTED_BYTES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_TEXT_MAX_BYTES || 25 * 1024 * 1024);
 const DEFAULT_MAX_FILES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_FILE_MAX || 1000);
+const WEB_WORKSPACE_TTL_SECONDS = Number(process.env.BIRDBRAIN_WEB_WORKSPACE_TTL_SECONDS || 60 * 60 * 24);
 
 export async function POST(req: NextRequest) {
+  const expired = cleanupExpiredWorkspaces();
+  void cleanupSupabaseUploadsForWorkspaces(expired);
+  const { sessionId } = ensureWorkspaceSessionId(req);
+  await hydrateSessionWorkspaces(sessionId);
+
   let body: ProcessBody = {};
   try {
     body = (await req.json()) as ProcessBody;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    const res = NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 
   const uploadId = (body.uploadId || '').trim();
@@ -44,38 +63,66 @@ export async function POST(req: NextRequest) {
   const workspaceName = safeWorkspaceName(body.workspaceName) || `Upload ${uploadId.slice(0, 6)}`;
   const files = normalizeManifest(uploadId, body.files || []);
   if (!uploadId || files.length === 0) {
-    return NextResponse.json({ error: 'uploadId and uploaded files are required' }, { status: 400 });
+    const res = NextResponse.json({ error: 'uploadId and uploaded files are required' }, { status: 400 });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
+  const storagePrefix = `uploads/${uploadId}`;
 
   try {
     const supabase = getServerSupabase();
-    const materialized = await materializeUploadedFiles(supabase, bucket, uploadId, files);
+    const materialized = await materializeUploadedFiles(supabase, bucket, uploadId, workspaceName, files);
     if (materialized.accepted === 0) {
-      return NextResponse.json(
+      await removeSupabaseUploadPrefix(bucket, storagePrefix).catch(() => {
+        // best-effort cleanup
+      });
+      const res = NextResponse.json(
         { error: 'No readable text/code files were found in that folder.' },
         { status: 400 }
       );
+      setWorkspaceSessionCookie(res, sessionId);
+      return res;
     }
 
     const workspace = addWorkspace({
       folderPath: materialized.outputDir,
       name: workspaceName,
+      ownerSessionId: sessionId,
+      expiresAt: Math.floor(Date.now() / 1000) + WEB_WORKSPACE_TTL_SECONDS,
+      sourceKind: 'web-upload',
+      uploadId,
+      storageBucket: bucket,
+      storagePrefix,
+      dbStoragePath: workspaceDbStoragePath(uploadId),
+      retainedBytes: materialized.bytes,
     });
-    const stats = await withWorkspaceId(workspace.id, () =>
-      runIngestion(materialized.outputDir, { includeCode: true })
-    );
+    const stats = await withWorkspaceId(workspace.id, async () => {
+      const result = await runIngestion(materialized.outputDir, { includeCode: true });
+      return result;
+    });
 
-    return NextResponse.json({
+    await removeSupabaseUploadPrefix(bucket, storagePrefix);
+    await persistWorkspaceDb(workspace);
+    await persistSessionWorkspaces(sessionId);
+
+    const res = NextResponse.json({
       ok: true,
       workspace,
       extraction: materialized,
       stats,
     });
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   } catch (err) {
-    return NextResponse.json(
+    await removeSupabaseUploadPrefix(bucket, storagePrefix).catch(() => {
+      // best-effort cleanup
+    });
+    const res = NextResponse.json(
       { error: err instanceof Error ? err.message : 'Could not process uploaded folder.' },
       { status: 500 }
     );
+    setWorkspaceSessionCookie(res, sessionId);
+    return res;
   }
 }
 
@@ -109,17 +156,19 @@ async function materializeUploadedFiles(
   supabase: ReturnType<typeof getServerSupabase>,
   bucket: string,
   uploadId: string,
+  workspaceName: string,
   files: Array<{ relativePath: string; objectPath: string; size: number }>
 ): Promise<MaterializeStats> {
   const root = path.join(
-    process.env.BIRDBRAIN_WEB_UPLOAD_DIR || path.join(os.tmpdir(), 'birdbrain-web-uploads'),
+    webUploadRoot(),
     uploadId,
-    'source'
+    safeWorkspaceDirName(workspaceName) || 'uploaded-folder'
   );
   fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
 
   const stats: MaterializeStats = { accepted: 0, skipped: 0, bytes: 0, outputDir: root };
+  const folderPrefix = commonFolderPrefix(files.map((file) => file.relativePath));
 
   for (const file of files) {
     if (stats.accepted >= DEFAULT_MAX_FILES || stats.bytes + file.size > DEFAULT_MAX_ACCEPTED_BYTES) {
@@ -127,7 +176,13 @@ async function materializeUploadedFiles(
       continue;
     }
 
-    const dest = path.join(root, file.relativePath);
+    const workspaceRelative = stripFolderPrefix(file.relativePath, folderPrefix);
+    if (!workspaceRelative) {
+      stats.skipped++;
+      continue;
+    }
+
+    const dest = path.join(root, workspaceRelative);
     if (!dest.startsWith(root + path.sep)) {
       stats.skipped++;
       continue;
@@ -151,4 +206,25 @@ async function materializeUploadedFiles(
   }
 
   return stats;
+}
+
+function safeWorkspaceDirName(name: string) {
+  return name.replace(/[^a-zA-Z0-9 .()'&_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function commonFolderPrefix(paths: string[]) {
+  const firstParts = paths[0]?.split('/').filter(Boolean) || [];
+  if (firstParts.length < 2) return null;
+
+  const candidate = firstParts[0];
+  return paths.every((entryPath) => entryPath.split('/').filter(Boolean)[0] === candidate)
+    ? candidate
+    : null;
+}
+
+function stripFolderPrefix(relativePath: string, folderPrefix: string | null) {
+  if (!folderPrefix) return relativePath;
+  const parts = relativePath.split('/').filter(Boolean);
+  if (parts[0] !== folderPrefix) return relativePath;
+  return parts.slice(1).join('/');
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getWorkspace } from '@/lib/workspaces/registry';
+import { getWorkspaceForSession } from '@/lib/workspaces/registry';
 import { withWorkspaceId } from '@/lib/workspaces/context';
 import { runIngestion } from '@/lib/ingest/ingest';
+import { readWorkspaceSessionId } from '@/lib/workspaces/session';
 
 export const maxDuration = 180;
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   if (!body.workspace_id) {
     return NextResponse.json({ error: 'workspace_id is required' }, { status: 400 });
   }
-  const workspace = getWorkspace(body.workspace_id);
+  const workspace = getWorkspaceForSession(body.workspace_id, readWorkspaceSessionId(req));
   if (!workspace) {
     return NextResponse.json({ error: 'Unknown workspace' }, { status: 404 });
   }

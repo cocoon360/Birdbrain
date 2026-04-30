@@ -5,6 +5,7 @@ import {
   buildEngine,
   getEngineForWorkspace,
   isEngineProvider,
+  resolveWorkspaceEngineConfig,
   updateWorkspaceEngineConfig,
   type EngineProvider,
 } from '@/lib/engine';
@@ -13,22 +14,20 @@ import {
 // because engine config is a workspace-scoped value stored in project_meta.
 
 export async function GET(req: Request) {
-  return withWorkspaceRoute(req, async (ctx) => {
+  return withWorkspaceRoute(req, async () => {
     const meta = getProjectMeta();
     const engine = getEngineForWorkspace();
-    const provider = (isEngineProvider(meta.engine_provider)
-      ? meta.engine_provider
-      : 'local') as EngineProvider;
-    const effectiveProvider: EngineProvider =
-      provider === 'local' && ctx.id !== 'demo_mode' ? 'cursor-cli' : provider;
+    const effective = resolveWorkspaceEngineConfig(meta);
+    const provider = (isEngineProvider(meta.engine_provider) ? meta.engine_provider : 'local') as EngineProvider;
+    const effectiveProvider = effective.provider;
     const effectiveEngine =
       effectiveProvider === provider
         ? engine
         : buildEngine({
             provider: effectiveProvider,
-            model: meta.engine_model || null,
-            endpoint: meta.engine_endpoint || null,
-            apiKeyEnvVar: meta.engine_api_key_env || null,
+            model: effective.model,
+            endpoint: effective.endpoint,
+            apiKeyEnvVar: effective.apiKeyEnvVar,
           });
     return NextResponse.json({
       provider: effectiveProvider,
@@ -68,7 +67,8 @@ export async function PUT(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (body.provider === 'local' && ctx.id !== 'demo_mode') {
+    const allowLocal = ctx.id === 'demo_mode';
+    if (body.provider === 'local' && !allowLocal) {
       return NextResponse.json(
         { error: 'Demo mode is only available for the bundled Demo Mode workspace.' },
         { status: 403 }

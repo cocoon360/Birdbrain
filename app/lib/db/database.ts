@@ -296,6 +296,16 @@ export function closeWorkspace(id: string) {
   }
 }
 
+export function checkpointWorkspace(id: string) {
+  const db = pool.get(id);
+  if (!db) return;
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch {
+    // best-effort; upload will still use the main db file
+  }
+}
+
 export function closeAll() {
   for (const [, db] of pool) {
     try {

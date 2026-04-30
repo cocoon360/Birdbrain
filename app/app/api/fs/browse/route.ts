@@ -17,9 +17,17 @@ interface Entry {
 
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
+  if (!isLocalhost(getRequestHostname(req)) && process.env.BIRDBRAIN_ALLOW_REMOTE_FS_BROWSE !== '1') {
+    return NextResponse.json(
+      { error: 'Server filesystem browsing is only available from localhost.' },
+      { status: 403 }
+    );
+  }
+
   const requested = url.searchParams.get('path');
   const home = os.homedir();
-  let target = requested && requested.trim() ? requested : home;
+  const defaultRoot = process.env.BIRDBRAIN_BROWSE_ROOT || process.cwd();
+  let target = requested && requested.trim() ? requested : defaultRoot;
   if (target === '~') target = home;
   else if (target.startsWith('~/')) target = path.join(home, target.slice(2));
 
@@ -55,10 +63,9 @@ export async function GET(req: NextRequest) {
         quick.push({ name: label, path: dir, is_dir: true });
       }
     };
-    pushQuick('Home', home);
-    pushQuick('Desktop', path.join(home, 'Desktop'));
-    pushQuick('Documents', path.join(home, 'Documents'));
-    pushQuick('Downloads', path.join(home, 'Downloads'));
+    pushQuick('Project', process.cwd());
+    pushQuick('Demo data', path.resolve(process.cwd(), 'demo'));
+    pushQuick('App data', process.env.BIRDBRAIN_DATA_DIR || path.resolve(process.cwd(), '..', 'data'));
 
     return NextResponse.json({
       path: target,
@@ -76,4 +83,13 @@ export async function GET(req: NextRequest) {
       { status: 400 }
     );
   }
+}
+
+function isLocalhost(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+}
+
+function getRequestHostname(req: NextRequest) {
+  const host = req.headers.get('host') || '';
+  return host.replace(/^\[/, '').replace(/\]$/, '').split(':')[0];
 }

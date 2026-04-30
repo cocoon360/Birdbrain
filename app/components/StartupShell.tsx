@@ -213,15 +213,6 @@ export function StartupShell({
     }
   }
 
-  async function enterReaderMode() {
-    resetSession();
-    if (runMode === 'local' && isDemoWorkspace) {
-      const next = await rebuild(false);
-      if (!next?.status?.ready && !corpusIngestedOk) return;
-    }
-    onEnter();
-  }
-
   async function runCorpusIngest(includeCode = true) {
     setIngesting(true);
     setMessage('');
@@ -339,8 +330,6 @@ export function StartupShell({
     const docs = status.stats?.total_docs ?? 0;
     return Boolean(sig && docs > 0);
   }, [status]);
-  const canEnterDegraded = corpusIngestedOk && !canEnter;
-
   const corpusDetail = useMemo(() => {
     if (!status?.status) return null;
     const sig = status.status.current_corpus_signature?.trim();
@@ -649,31 +638,6 @@ export function StartupShell({
           >
             {bootstrapping ? 'loading…' : busy ? 'working…' : canEnter ? 'enter' : 'build overview'}
           </button>
-          {canEnterDegraded && (
-            <button
-              type="button"
-              onClick={() => {
-                void enterReaderMode();
-              }}
-              disabled={busy || ingesting || bootstrapping}
-              title="Enter with local search, files, and derived concepts while the AI project map is unavailable."
-              style={{
-                background: 'transparent',
-                color: 'var(--status-canon)',
-                border: '1px solid var(--status-canon)',
-                padding: '12px 20px',
-                cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
-                fontSize: type.stamp,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                fontWeight: 700,
-                opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
-                fontFamily: metroFont,
-              }}
-            >
-              enter reader mode
-            </button>
-          )}
           <button
             type="button"
             onClick={() => void runCorpusIngest(false)}

@@ -15,7 +15,7 @@ import {
   type OntologyConceptRow,
   type StarterLensRow,
 } from '../db/queries';
-import { getEngineForWorkspace } from '../engine';
+import { getEngineForWorkspace, isLocalDemoEngineActive } from '../engine';
 import { slugifyPhrase } from '../synthesis/spanify';
 
 type StartupMode = 'automatic-cached' | 'always-fresh' | 'manual';
@@ -70,7 +70,7 @@ export async function rebuildOntology(
         ontologyCorpusSignature: getStartupStatus().ontology_corpus_signature,
       });
     }
-    if (meta.engine_provider === 'local') {
+    if (isLocalDemoEngineActive(meta)) {
       const local = buildLocalOntology(meta);
       replaceOntologyArtifacts({
         runId,

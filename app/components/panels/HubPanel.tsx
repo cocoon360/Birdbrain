@@ -240,8 +240,8 @@ export function HubPanel() {
             lineHeight: 1.6,
           }}
         >
-          No concepts are ready yet. Re-scan the folder from the startup screen, then use local
-          reader mode or build the project map to populate the hub.
+          No concepts are ready yet. Re-scan the folder from the startup screen, then build the
+          project map to populate the hub.
         </div>
       )}
 
