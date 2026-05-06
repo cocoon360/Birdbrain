@@ -48,7 +48,7 @@ const PROVIDER_COPY: Record<Provider, { title: string; blurb: string; modelHint:
   openai: {
     title: 'OpenAI',
     blurb: 'Chat Completions API. Reads the key from an environment variable.',
-    modelHint: 'e.g. gpt-5.4-mini, gpt-5.5',
+    modelHint: 'e.g. gpt-5.5, gpt-5.4-mini',
     keyHint: 'env var name, default OPENAI_API_KEY',
   },
   anthropic: {

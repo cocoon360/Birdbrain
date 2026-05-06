@@ -6,9 +6,10 @@ import { resolveSecret } from './secrets';
 // surface narrow (one endpoint, one response shape) so this stays easy to
 // reason about and swap out. The OpenAI SDK is not required.
 
-const DEFAULT_MODEL = 'gpt-4o-mini';
+const DEFAULT_MODEL = 'gpt-5.5';
 const DEFAULT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const DEFAULT_ENV = 'OPENAI_API_KEY';
+const REASONING_EFFORTS = new Set(['minimal', 'low', 'medium', 'high']);
 
 interface ChatCompletionResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
@@ -40,6 +41,15 @@ export class OpenAIEngine implements Engine {
     const timeout = options.timeoutMs ?? 120_000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
+    const body: Record<string, unknown> = {
+      model,
+      messages: [{ role: 'user', content: options.prompt }],
+    };
+    if (/^gpt-5/i.test(model)) {
+      body.reasoning_effort = hostedReasoningEffort();
+    } else {
+      body.temperature = 0.2;
+    }
 
     let res: Response;
     try {
@@ -49,11 +59,7 @@ export class OpenAIEngine implements Engine {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: options.prompt }],
-          temperature: 0.2,
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
     } catch (err) {
@@ -115,4 +121,13 @@ export class OpenAIEngine implements Engine {
       };
     }
   }
+}
+
+function hostedReasoningEffort() {
+  const configured = (
+    process.env.BIRDBRAIN_HOSTED_ENGINE_REASONING_EFFORT ||
+    process.env.BIRDBRAIN_OPENAI_REASONING_EFFORT ||
+    'medium'
+  ).trim().toLowerCase();
+  return REASONING_EFFORTS.has(configured) ? configured : 'medium';
 }
