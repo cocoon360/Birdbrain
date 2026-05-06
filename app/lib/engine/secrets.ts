@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getCurrentWorkspace } from '../workspaces/context';
+import { readRequestSecret } from './request-secrets';
 
 // Secret resolution order for API keys (OpenAI, Anthropic, etc.):
 //   1. Registered resolver — used by the Tauri wrapper to proxy to the
@@ -116,6 +117,9 @@ export async function resolveSecret(envVarName: string): Promise<string | null> 
   const fromEnv = process.env[envVarName];
   if (fromEnv && fromEnv.trim().length > 0) return fromEnv.trim();
 
+  const fromRequest = readRequestSecret(envVarName);
+  if (fromRequest) return fromRequest;
+
   const session = readSessionSecrets(currentOwnerSessionId());
   const fromSession = session[envVarName];
   if (fromSession && fromSession.trim().length > 0) return fromSession.trim();
@@ -161,7 +165,7 @@ export function hasSecretSource(envVarName: string): {
 } {
   return {
     env: Boolean(process.env[envVarName] && process.env[envVarName]!.trim().length > 0),
-    session: Boolean(readSessionSecrets(currentOwnerSessionId())[envVarName]),
+    session: Boolean(readRequestSecret(envVarName) || readSessionSecrets(currentOwnerSessionId())[envVarName]),
     local: Boolean(readLocalSecrets()[envVarName]),
     registered: Boolean(registered),
   };

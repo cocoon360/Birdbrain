@@ -1,6 +1,11 @@
 import type { WorkspaceRecord } from '@/lib/workspaces/registry';
 import { getServerSupabase } from '@/lib/supabase/server';
 
+interface StorageListItem {
+  id?: string | null;
+  name: string;
+}
+
 export async function removeSupabaseUploadPrefix(bucket: string, prefix: string) {
   const supabase = getServerSupabase();
   const normalized = prefix.replace(/^\/+|\/+$/g, '');
@@ -19,8 +24,9 @@ async function listStoragePaths(bucket: string, prefix: string): Promise<string[
   });
   if (error || !data?.length) return [];
 
+  const items = data as StorageListItem[];
   const nested = await Promise.all(
-    data.map(async (item) => {
+    items.map(async (item) => {
       const itemPath = `${prefix}/${item.name}`;
       if (item.id) return [itemPath];
       return listStoragePaths(bucket, itemPath);

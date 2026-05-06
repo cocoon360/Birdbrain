@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
-import { getWorkspaceForSession, touchWorkspace } from '@/lib/workspaces/registry';
+import { ensureDemoModeWorkspace, getWorkspaceForSession, touchWorkspace } from '@/lib/workspaces/registry';
 import { WORKSPACE_SESSION_COOKIE } from '@/lib/workspaces/session';
 import { hydrateSessionWorkspaces, hydrateWorkspaceDb } from '@/lib/workspaces/persistence';
 import { WorkspaceShell } from '@/components/WorkspaceShell';
@@ -17,6 +17,7 @@ export default async function WorkspacePage({
   params: Promise<{ workspaceId: string }>;
 }) {
   const { workspaceId } = await params;
+  ensureDemoModeWorkspace();
   const sessionId = (await cookies()).get(WORKSPACE_SESSION_COOKIE)?.value ?? null;
   await hydrateSessionWorkspaces(sessionId);
   const record = getWorkspaceForSession(workspaceId, sessionId);

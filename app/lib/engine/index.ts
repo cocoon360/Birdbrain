@@ -27,9 +27,9 @@ export function isDemoWorkspaceActive(): boolean {
 function hostedDefaultProvider(): EngineProvider {
   const configured = process.env.BIRDBRAIN_HOSTED_ENGINE_PROVIDER?.trim();
   if (configured && isEngineProvider(configured) && configured !== 'local') return configured;
-  if (process.env.ANTHROPIC_API_KEY) return 'anthropic';
   if (process.env.OPENAI_API_KEY) return 'openai';
-  return 'anthropic';
+  if (process.env.ANTHROPIC_API_KEY) return 'anthropic';
+  return 'openai';
 }
 
 function defaultProviderForWorkspace(): EngineProvider {

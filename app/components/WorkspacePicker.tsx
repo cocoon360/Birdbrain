@@ -484,19 +484,25 @@ export function WorkspacePicker({
                   >
                     re-ingest + open
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void removeWorkspace(ws)}
-                    disabled={busyId === ws.id}
-                    style={{
-                      ...dangerButtonStyle(busyId === ws.id),
-                      ...(pendingRemoveId === ws.id
-                        ? { background: 'rgba(231, 76, 155, 0.12)', borderColor: '#e74c9b' }
-                        : null),
-                    }}
-                  >
-                    {pendingRemoveId === ws.id ? 'confirm remove' : 'remove'}
-                  </button>
+                  {ws.id === 'demo_mode' ? (
+                    <span style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
+                      pinned demo
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void removeWorkspace(ws)}
+                      disabled={busyId === ws.id}
+                      style={{
+                        ...dangerButtonStyle(busyId === ws.id),
+                        ...(pendingRemoveId === ws.id
+                          ? { background: 'rgba(231, 76, 155, 0.12)', borderColor: '#e74c9b' }
+                          : null),
+                      }}
+                    >
+                      {pendingRemoveId === ws.id ? 'confirm remove' : 'remove'}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

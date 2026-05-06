@@ -122,6 +122,12 @@ export async function DELETE(req: NextRequest) {
   const url = new URL(req.url);
   const id = url.searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
+  if (id === 'demo_mode') {
+    return NextResponse.json(
+      { error: 'Demo Mode is pinned and cannot be removed.' },
+      { status: 403 }
+    );
+  }
   const workspace = getWorkspaceForSession(id, sessionId);
   const ok = removeWorkspaceForSession(id, sessionId);
   if (!ok) return NextResponse.json({ error: 'Not found' }, { status: 404 });

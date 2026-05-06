@@ -6,6 +6,7 @@ import {
   setLocalSecret,
   setSessionSecret,
 } from '@/lib/engine/secrets';
+import { setHostedSecretCookie } from '@/lib/engine/request-secrets';
 import { readWorkspaceSessionId } from '@/lib/workspaces/session';
 
 // Lets the UI report which secrets exist and lets the user store one into
@@ -57,7 +58,11 @@ export async function PUT(req: NextRequest) {
       );
     }
     const status = hasSecretSource(body.env_var);
-    return NextResponse.json({ env_var: body.env_var, ...status });
+    const res = NextResponse.json({ env_var: body.env_var, ...status, session: status.session || process.env.VERCEL === '1' });
+    if (process.env.VERCEL === '1') {
+      setHostedSecretCookie(res, body.env_var, body.value ?? null);
+    }
+    return res;
   });
 }
 
@@ -78,7 +83,11 @@ export async function DELETE(req: NextRequest) {
       setLocalSecret(envVar, null);
     }
     const status = hasSecretSource(envVar);
-    return NextResponse.json({ env_var: envVar, ...status });
+    const res = NextResponse.json({ env_var: envVar, ...status, session: false });
+    if (process.env.VERCEL === '1') {
+      setHostedSecretCookie(res, envVar, null);
+    }
+    return res;
   });
 }
 

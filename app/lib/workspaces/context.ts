@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import {
   adoptLegacyWorkspace,
+  ensureDemoModeWorkspace,
   getWorkspace,
   getWorkspaceForSession,
   listWorkspacesForSession,
@@ -13,6 +14,7 @@ import {
   persistSessionWorkspaces,
   persistWorkspaceDb,
 } from './persistence';
+import { runWithSecretRequest } from '../engine/request-secrets';
 
 // Request-scoped workspace context. Every HTTP request that touches the DB
 // must run inside runWithWorkspace so getDb() in lib/db/database.ts can
@@ -47,6 +49,7 @@ export function runWithWorkspace<T>(ctx: WorkspaceContext, fn: () => T): T {
 // starter workspace so existing data keeps working.
 export function resolveWorkspaceContext(req: Request): WorkspaceContext | null {
   adoptLegacyWorkspace();
+  ensureDemoModeWorkspace();
 
   const url = new URL(req.url);
   const sessionId = readWorkspaceSessionId(req);
@@ -108,7 +111,7 @@ export async function withWorkspace<T>(
   if (!ctx) return fn(null);
   await hydrateWorkspaceDb(ctx);
   touchWorkspace(ctx.id);
-  const result = await als.run(ctx, () => Promise.resolve(fn(ctx)));
+  const result = await als.run(ctx, () => runWithSecretRequest(req, () => Promise.resolve(fn(ctx))));
   await persistWorkspaceDb(ctx);
   await persistSessionWorkspaces(ctx.owner_session_id);
   return result;
@@ -121,6 +124,7 @@ export async function withWorkspaceId<T>(
   fn: (ctx: WorkspaceContext) => Promise<T> | T
 ): Promise<T> {
   adoptLegacyWorkspace();
+  ensureDemoModeWorkspace();
   const record = getWorkspace(workspaceId);
   if (!record) throw new Error(`Unknown workspace: ${workspaceId}`);
   await hydrateWorkspaceDb(record);
