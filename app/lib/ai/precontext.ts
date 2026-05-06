@@ -34,19 +34,21 @@ export interface PrecontextResult {
 
 export async function synthesizePrecontextForSlug(slug: string): Promise<PrecontextResult> {
   const cached = getPrecontextForSlug(slug);
-  if (cached) return cached;
 
   const entity = getEntityBySlug(slug);
   if (!entity) throw new Error(`Concept "${slug}" not found`);
 
   const meta = getProjectMeta();
+  const localProvider = isLocalDemoEngineActive(meta);
+  if (cached && (localProvider || cached.generator !== 'local')) return cached;
+
   const corpusSignature = meta.corpus_signature;
   if (!corpusSignature) throw new Error('Corpus signature missing; ingest before generating precontext.');
 
   const overview = getOverviewSnapshot();
   const evidence = getEntityMentions(slug, 5);
   const related = getRelatedEntities(slug, 6);
-  if (isLocalDemoEngineActive(meta)) {
+  if (localProvider) {
     return synthesizeLocalPrecontext({
       slug,
       entity,

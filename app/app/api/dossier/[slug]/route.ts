@@ -11,6 +11,7 @@ import {
   deleteSynthesisCacheForSlug,
   deletePrecontextForSlug,
   promoteCandidate,
+  type SynthesisRow,
 } from '@/lib/db/queries';
 import {
   dossierCacheProfile,
@@ -45,7 +46,7 @@ function withDossierWorkspace(
 
 function getCachedDossierForMode(slug: string, preferredProfile: string, demoMode: boolean) {
   const preferred = getSynthesisForSlug(slug, preferredProfile);
-  if (preferred) {
+  if (preferred && cachedDossierIsUsable(preferred, demoMode)) {
     return {
       row: preferred,
       profile: preferredProfile === 'queued' || preferredProfile === 'queued_spanify' ? 'queued' as const : 'live' as const,
@@ -68,9 +69,14 @@ function getCachedDossierForMode(slug: string, preferredProfile: string, demoMod
   for (const fallback of fallbacks) {
     if (fallback.cacheProfile === preferredProfile) continue;
     const row = getSynthesisForSlug(slug, fallback.cacheProfile);
-    if (row) return { row, profile: fallback.profile, variant: fallback.variant };
+    if (row && cachedDossierIsUsable(row, demoMode)) return { row, profile: fallback.profile, variant: fallback.variant };
   }
   return null;
+}
+
+function cachedDossierIsUsable(row: SynthesisRow, demoMode: boolean) {
+  if (demoMode) return true;
+  return row.generator !== 'local' && row.model !== 'no-ai';
 }
 
 export async function GET(

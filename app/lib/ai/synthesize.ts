@@ -191,10 +191,11 @@ If you cannot satisfy that, return a two-sentence paragraph based only on the BR
     );
   }
   if (!paragraphStartsWithTarget(paragraph, entity.name, selfAliases)) {
-    const fallbackText = canonicalFallbackText(entity.name, precontext);
-    // eslint-disable-next-line no-console
-    console.warn(`[synthesize] using canonical fallback for ${slug}; retry remained off-target`);
-    paragraph = [{ text: fallbackText }];
+    throw new EngineError(
+      engine.provider,
+      'empty-output',
+      `${engine.provider} returned an off-target dossier for ${entity.name}; retry did not fix it`
+    );
   }
 
   const reconciled = reconcileSpans(paragraph, slug);
@@ -353,19 +354,6 @@ function paragraphStartsWithTarget(paragraph: Paragraph, entityName: string, ali
     const next = lead.charAt(target.length);
     return !next || /[\s,.;:!?()[\]'"-]/.test(next);
   });
-}
-
-function canonicalFallbackText(entityName: string, precontext: ConceptPrecontextRow): string {
-  const candidate =
-    [precontext.plain_definition, precontext.project_role, precontext.study_relevance]
-      .map((value) => value?.trim())
-      .filter(Boolean)
-      .join(' ') ||
-    precontext.precontext_text?.trim() ||
-    entityName;
-  const normalized = candidate.replace(/\s+/g, ' ').trim();
-  if (normalized.toLowerCase().startsWith(entityName.toLowerCase())) return normalized;
-  return `${entityName} is best understood this way: ${normalized}`;
 }
 
 function spansMatchCanonical(paragraph: Paragraph, canonical: string): boolean {
