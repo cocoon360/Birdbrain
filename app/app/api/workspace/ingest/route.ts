@@ -3,6 +3,7 @@ import { getWorkspaceForSession } from '@/lib/workspaces/registry';
 import { withWorkspaceId } from '@/lib/workspaces/context';
 import { runIngestion } from '@/lib/ingest/ingest';
 import { readWorkspaceSessionId } from '@/lib/workspaces/session';
+import { hydrateSessionWorkspaces } from '@/lib/workspaces/persistence';
 
 export const maxDuration = 180;
 
@@ -27,7 +28,9 @@ export async function POST(req: NextRequest) {
   if (!body.workspace_id) {
     return NextResponse.json({ error: 'workspace_id is required' }, { status: 400 });
   }
-  const workspace = getWorkspaceForSession(body.workspace_id, readWorkspaceSessionId(req));
+  const sessionId = readWorkspaceSessionId(req);
+  await hydrateSessionWorkspaces(sessionId);
+  const workspace = getWorkspaceForSession(body.workspace_id, sessionId);
   if (!workspace) {
     return NextResponse.json({ error: 'Unknown workspace' }, { status: 404 });
   }

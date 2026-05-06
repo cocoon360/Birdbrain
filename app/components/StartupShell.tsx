@@ -37,6 +37,9 @@ interface StartupStatusPayload {
     docs_root: string;
     corpus_signature?: string;
   };
+  workspace?: {
+    source_kind?: 'demo' | 'local' | 'web-upload';
+  };
   stats?: CorpusStatsPayload;
   starter_lenses: Array<{
     concept_slug: string;
@@ -104,6 +107,7 @@ export function StartupShell({
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
   const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
   const showStartupModeChooser = isHostedWeb === false;
+  const canRescanFolder = !isHostedWeb || status?.workspace?.source_kind !== 'web-upload';
 
   const workspaceApiUrl = useCallback(
     (path: string) => {
@@ -701,27 +705,29 @@ export function StartupShell({
           >
             {bootstrapping ? 'loading…' : busy ? 'working…' : canEnter ? 'enter' : 'build overview'}
           </button>
-          <button
-            type="button"
-            onClick={() => void runCorpusIngest(false)}
-            disabled={busy || ingesting || bootstrapping}
-            title="Scan the project folder again and refresh file stats. Required before the first overview if you skipped scanning when opening."
-            style={{
-              background: 'transparent',
-              color: 'var(--text)',
-              border: '1px solid var(--border)',
-              padding: '12px 20px',
-              cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
-              fontSize: type.stamp,
-              letterSpacing: '0.12em',
-              textTransform: 'uppercase',
-              fontWeight: 700,
-              opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
-              fontFamily: metroFont,
-            }}
-          >
-            {ingesting ? 'scanning…' : 're-scan folder'}
-          </button>
+          {canRescanFolder && (
+            <button
+              type="button"
+              onClick={() => void runCorpusIngest(false)}
+              disabled={busy || ingesting || bootstrapping}
+              title="Scan the project folder again and refresh file stats. Required before the first overview if you skipped scanning when opening."
+              style={{
+                background: 'transparent',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+                padding: '12px 20px',
+                cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
+                fontSize: type.stamp,
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                fontWeight: 700,
+                opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
+                fontFamily: metroFont,
+              }}
+            >
+              {ingesting ? 'scanning…' : 're-scan folder'}
+            </button>
+          )}
           {canEnter && !isHostedWeb && (
             <button
               type="button"
