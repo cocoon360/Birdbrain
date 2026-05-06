@@ -63,9 +63,15 @@ For desktop/Tauri build and packaging instructions, see
 
 ## Screenshots and photos
 
-Architecture snapshot:
+![Bird Brain workspace picker](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.13.56%E2%80%AFAM.png)
 
-![Bird Brain architecture](assets/architecture.png)
+![Bird Brain project setup](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.14.16%E2%80%AFAM.png)
+
+![Bird Brain concept map](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.15.59%E2%80%AFAM.png)
+
+![Bird Brain linked brief](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.18.01%E2%80%AFAM.png)
+
+![Bird Brain hub and engine settings](https://cocoon360.github.io/portfoliosite/photos/birdbrain-hub-engine.png)
 
 ## Why it exists
 
