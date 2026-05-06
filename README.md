@@ -21,14 +21,14 @@ interaction.
 - **Interfaces:** Web app + Tauri desktop wrapper
 - **Engine support:** Cursor CLI, OpenAI, Anthropic, Ollama, Demo Mode
 
-<img src="https://cocoon360.github.io/portfoliosite/photos/birdbrain-hub-engine.png" alt="Bird Brain hub and engine settings" width="900" />
+<img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.18.01%E2%80%AFAM.png" alt="Bird Brain linked brief" width="900" />
 
 <table>
   <tr>
-    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.13.56%E2%80%AFAM.png" alt="Bird Brain workspace picker" width="220" /></td>
-    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.14.16%E2%80%AFAM.png" alt="Bird Brain project setup" width="220" /></td>
     <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.15.59%E2%80%AFAM.png" alt="Bird Brain concept map" width="220" /></td>
-    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.18.01%E2%80%AFAM.png" alt="Bird Brain linked brief" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.14.16%E2%80%AFAM.png" alt="Bird Brain project setup" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.13.56%E2%80%AFAM.png" alt="Bird Brain workspace picker" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/birdbrain-hub-engine.png" alt="Bird Brain hub and engine settings" width="220" /></td>
   </tr>
 </table>
 
