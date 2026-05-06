@@ -42,7 +42,7 @@ function hostedProviderForWorkspace(rawProvider: EngineProvider): EngineProvider
 function hostedOpenAIModel() {
   const configured = (process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.OPENAI_MODEL || '').trim();
   if (/^gpt-[\w.-]+$/i.test(configured)) return configured;
-  return 'gpt-4.1-mini';
+  return 'gpt-5.4-mini';
 }
 
 function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> {
