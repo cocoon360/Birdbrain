@@ -41,14 +41,14 @@ export class OpenAIEngine implements Engine {
     const timeout = options.timeoutMs ?? 120_000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
-    const body: Record<string, unknown> = {
+    const requestBody: Record<string, unknown> = {
       model,
       messages: [{ role: 'user', content: options.prompt }],
     };
     if (/^gpt-5/i.test(model)) {
-      body.reasoning_effort = hostedReasoningEffort();
+      requestBody.reasoning_effort = hostedReasoningEffort();
     } else {
-      body.temperature = 0.2;
+      requestBody.temperature = 0.2;
     }
 
     let res: Response;
@@ -59,7 +59,7 @@ export class OpenAIEngine implements Engine {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
     } catch (err) {
