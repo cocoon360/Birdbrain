@@ -25,9 +25,24 @@ export async function GET(req: NextRequest) {
   const expired = cleanupExpiredWorkspaces();
   void cleanupSupabaseUploadsForWorkspaces(expired);
   await persistSessionWorkspaces(sessionId);
-  const res = NextResponse.json({ workspaces: listWorkspacesForSession(sessionId) });
+  const res = NextResponse.json({
+    workspaces: listWorkspacesForSession(sessionId),
+    deployment: deploymentInfo(),
+  });
   setWorkspaceSessionCookie(res, sessionId);
   return res;
+}
+
+function deploymentInfo() {
+  const deploymentName = (process.env.VERCEL_URL || '').split('.')[0] || '';
+  const commitSha = process.env.VERCEL_GIT_COMMIT_SHA || '';
+  return {
+    name: deploymentName,
+    short_name: deploymentName.slice(0, 9),
+    commit: commitSha.slice(0, 9),
+    message: process.env.VERCEL_GIT_COMMIT_MESSAGE || '',
+    branch: process.env.VERCEL_GIT_COMMIT_REF || '',
+  };
 }
 
 interface AddBody {

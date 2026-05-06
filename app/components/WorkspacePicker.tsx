@@ -16,6 +16,13 @@ interface WorkspaceRecord {
   last_opened_at: number | null;
 }
 
+interface DeploymentInfo {
+  short_name?: string;
+  commit?: string;
+  message?: string;
+  branch?: string;
+}
+
 interface IngestStats {
   total: number;
   added: number;
@@ -53,6 +60,7 @@ export function WorkspacePicker({
 }) {
   const router = useRouter();
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>(initialWorkspaces);
+  const [deployment, setDeployment] = useState<DeploymentInfo | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [openMode, setOpenMode] = useState<OpenMode>('last-opened');
@@ -94,8 +102,9 @@ export function WorkspacePicker({
   async function refreshWorkspaces() {
     const res = await fetch('/api/workspaces', { cache: 'no-store' });
     if (res.ok) {
-      const json = (await res.json()) as { workspaces: WorkspaceRecord[] };
+      const json = (await res.json()) as { workspaces: WorkspaceRecord[]; deployment?: DeploymentInfo };
       setWorkspaces(json.workspaces);
+      setDeployment(json.deployment ?? null);
     }
   }
 
@@ -506,6 +515,24 @@ export function WorkspacePicker({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+        {deployment && (deployment.short_name || deployment.commit || deployment.message) && (
+          <div
+            style={{
+              marginTop: 12,
+              paddingTop: 12,
+              borderTop: '1px solid var(--border)',
+              fontSize: '0.62rem',
+              color: '#555',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              lineHeight: 1.6,
+            }}
+          >
+            build {deployment.short_name || 'local'}
+            {deployment.commit ? ` · ${deployment.commit}` : ''}
+            {deployment.message ? ` · ${deployment.message}` : ''}
           </div>
         )}
       </div>
