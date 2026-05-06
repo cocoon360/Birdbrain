@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { getBrowserSupabase } from '@/lib/supabase/client';
 import { WEB_UPLOAD_MAX_MB, WEB_UPLOAD_BUCKET } from '@/lib/web-upload/config';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
@@ -39,6 +39,27 @@ interface FilteredUploadFiles {
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const selectionTimer = useRef<number | null>(null);
+
+  function startSelectionWait(kind: 'folder' | 'files') {
+    if (busy) return;
+    if (selectionTimer.current != null) window.clearTimeout(selectionTimer.current);
+    setMessage(`Waiting for ${kind} selection...`);
+    selectionTimer.current = window.setTimeout(() => {
+      setMessage(
+        kind === 'folder'
+          ? 'Still waiting. If this is iPad/iPhone Safari, use “choose files” below instead of folder upload.'
+          : 'Still waiting for file selection. If nothing opened, try a different browser or reload the page.'
+      );
+    }, 8000);
+  }
+
+  function clearSelectionWait() {
+    if (selectionTimer.current != null) {
+      window.clearTimeout(selectionTimer.current);
+      selectionTimer.current = null;
+    }
+  }
 
   async function upload(selectedFiles: File[]) {
     if (selectedFiles.length === 0) {
@@ -126,10 +147,23 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     webkitdirectory: '',
     directory: '',
     disabled: busy,
-    onClick: () => {
-      if (!busy) setMessage('Waiting for folder selection...');
-    },
+    onClick: () => startSelectionWait('folder'),
     onChange: (event) => {
+      clearSelectionWait();
+      const selectedFiles = Array.from(event.currentTarget.files ?? []);
+      event.target.value = '';
+      void upload(selectedFiles);
+    },
+    style: { display: 'none' },
+  };
+
+  const fileInputProps: React.InputHTMLAttributes<HTMLInputElement> = {
+    type: 'file',
+    multiple: true,
+    disabled: busy,
+    onClick: () => startSelectionWait('files'),
+    onChange: (event) => {
+      clearSelectionWait();
       const selectedFiles = Array.from(event.currentTarget.files ?? []);
       event.target.value = '';
       void upload(selectedFiles);
@@ -150,6 +184,14 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
         <input {...folderInputProps} />
       </label>
+      <label style={{ ...uploadButtonStyle(busy), display: 'inline-block', marginLeft: 8 }}>
+        choose files
+        <input {...fileInputProps} />
+      </label>
+      <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.4 }}>
+        On iPad/iPhone, folder selection may not open. Use “choose files” and select the documents
+        directly.
+      </p>
       {message && (
         <div
           style={{
