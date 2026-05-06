@@ -36,6 +36,7 @@ interface StartupStatusPayload {
     project_name: string;
     docs_root: string;
     corpus_signature?: string;
+    guidance_notes?: string;
   };
   workspace?: {
     source_kind?: 'demo' | 'local' | 'web-upload';
@@ -112,6 +113,7 @@ export function StartupShell({
   const [savingRunMode, setSavingRunMode] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
   const [isHostedWeb, setIsHostedWeb] = useState<boolean | null>(null);
+  const [projectContext, setProjectContext] = useState('');
   const isDemoWorkspace = workspace.id === 'demo_mode';
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
   const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
@@ -169,6 +171,7 @@ export function StartupShell({
           return null;
         }
         setStatus(json as StartupStatusPayload);
+        setProjectContext(json.meta?.guidance_notes ?? '');
         return json as StartupStatusPayload;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -352,7 +355,11 @@ export function StartupShell({
     const res = await fetch(workspaceApiUrl('/api/startup/rebuild'), workspaceApiInit({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: activeStartupMode, force }),
+      body: JSON.stringify({
+        mode: activeStartupMode,
+        force,
+        guidance_notes: isHostedWeb ? projectContext.trim() : undefined,
+      }),
     }));
     const json = (await res.json()) as StartupRebuildPayload;
     if (!res.ok) {
@@ -592,6 +599,42 @@ export function StartupShell({
             <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>
               The web demo reuses the latest project map when it can and rebuilds only when the
               uploaded folder is new, stale, or missing a map.
+            </div>
+            <label
+              style={{
+                display: 'block',
+                marginTop: 14,
+                fontSize: type.stamp,
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                color: 'var(--text-muted)',
+                fontWeight: 700,
+              }}
+            >
+              project context · optional
+            </label>
+            <textarea
+              value={projectContext}
+              onChange={(event) => setProjectContext(event.target.value)}
+              placeholder="Example: This is a folder of market research notes. Prioritize commercial misinformation, campaign strategy, and evidence quality."
+              rows={5}
+              style={{
+                width: '100%',
+                marginTop: 8,
+                boxSizing: 'border-box',
+                resize: 'vertical',
+                background: '#090909',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+                padding: '10px 12px',
+                fontFamily: 'inherit',
+                fontSize: 13,
+                lineHeight: 1.5,
+                outline: 'none',
+              }}
+            />
+            <div style={{ marginTop: 6, fontSize: 11, color: '#555', lineHeight: 1.4 }}>
+              This note is used when Bird Brain builds the project map and generated dossiers.
             </div>
           </div>
         )}

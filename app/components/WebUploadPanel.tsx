@@ -34,6 +34,7 @@ interface FilteredUploadFiles {
   accepted: SelectedUploadFile[];
   total: number;
   skipped: number;
+  acceptedPdfs: number;
 }
 
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
@@ -89,8 +90,9 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     }
 
     const workspaceName = getFolderName(files);
+    const pdfBit = filtered.acceptedPdfs > 0 ? `, including ${filtered.acceptedPdfs} PDF${filtered.acceptedPdfs === 1 ? '' : 's'}` : '';
     setMessage(
-      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ` +
+      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'}${pdfBit} (${formatBytes(totalBytes)}). ` +
         `${filtered.skipped} skipped.`
     );
     try {
@@ -157,20 +159,6 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     style: { display: 'none' },
   };
 
-  const fileInputProps: React.InputHTMLAttributes<HTMLInputElement> = {
-    type: 'file',
-    multiple: true,
-    disabled: busy,
-    onClick: () => startSelectionWait('files'),
-    onChange: (event) => {
-      clearSelectionWait();
-      const selectedFiles = Array.from(event.currentTarget.files ?? []);
-      event.target.value = '';
-      void upload(selectedFiles);
-    },
-    style: { display: 'none' },
-  };
-
   return (
     <div className="metro-surface" style={{ padding: 14, marginTop: 16 }}>
       <div style={{ fontSize: '0.62rem', color: 'var(--accent)', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 700 }}>
@@ -184,14 +172,6 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
         <input {...folderInputProps} />
       </label>
-      <label style={{ ...uploadButtonStyle(busy), display: 'inline-block', marginLeft: 8 }}>
-        choose files
-        <input {...fileInputProps} />
-      </label>
-      <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.4 }}>
-        On iPad/iPhone, folder selection may not open. Use “choose files” and select the documents
-        directly.
-      </p>
       {message && (
         <div
           style={{
@@ -224,6 +204,7 @@ function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
     accepted,
     total: files.length,
     skipped: files.length - accepted.length,
+    acceptedPdfs: accepted.filter((file) => file.relativePath.toLowerCase().endsWith('.pdf')).length,
   };
 }
 
