@@ -194,7 +194,9 @@ function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
   const accepted = files
     .map((file) => {
       const browserRelativePath = file.webkitRelativePath || `Selected files/${file.name}`;
-      const relativePath = safeUploadRelativePath(safeStorageRelativePath(browserRelativePath, !hasFolderPaths, seen));
+      const relativePath = safeUploadRelativePath(
+        safeStorageRelativePath(browserRelativePath, !hasFolderPaths, seen, file.type)
+      );
       if (!relativePath || !shouldAcceptUploadPath(relativePath)) return null;
       return { file, relativePath, size: file.size };
     })
@@ -214,13 +216,36 @@ function getFolderName(files: SelectedUploadFile[]) {
   return root === 'Selected files' ? 'Uploaded files' : root || 'Uploaded folder';
 }
 
-function safeStorageRelativePath(input: string, flatFileSelection: boolean, seen: Map<string, number>) {
+function safeStorageRelativePath(
+  input: string,
+  flatFileSelection: boolean,
+  seen: Map<string, number>,
+  mimeType: string
+) {
   const rawParts = input.replace(/\\/g, '/').split('/').filter(Boolean);
   const parts = (flatFileSelection ? ['Selected files', rawParts[rawParts.length - 1] || 'file'] : rawParts)
     .map(safeStoragePart)
     .filter(Boolean);
-  const deduped = dedupeLastPathPart(parts.join('/'), seen);
+  const normalized = appendExtensionFromMime(parts.join('/'), mimeType);
+  const deduped = dedupeLastPathPart(normalized, seen);
   return deduped;
+}
+
+function appendExtensionFromMime(relativePath: string, mimeType: string) {
+  const filename = relativePath.split('/').pop() || '';
+  if (/\.[a-z0-9]+$/i.test(filename)) return relativePath;
+  const ext = extensionForMimeType(mimeType);
+  return ext ? `${relativePath}${ext}` : relativePath;
+}
+
+function extensionForMimeType(mimeType: string) {
+  const clean = mimeType.toLowerCase().trim();
+  if (clean === 'application/pdf') return '.pdf';
+  if (clean === 'text/plain') return '.txt';
+  if (clean === 'text/markdown') return '.md';
+  if (clean === 'text/html') return '.html';
+  if (clean === 'image/svg+xml') return '.svg';
+  return '';
 }
 
 function safeStoragePart(part: string) {
