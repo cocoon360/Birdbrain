@@ -209,10 +209,12 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
 }
 
 function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
+  const hasFolderPaths = files.some((file) => Boolean(file.webkitRelativePath));
+  const seen = new Map<string, number>();
   const accepted = files
     .map((file) => {
-      const browserRelativePath = file.webkitRelativePath || file.name;
-      const relativePath = safeUploadRelativePath(browserRelativePath);
+      const browserRelativePath = file.webkitRelativePath || `Selected files/${file.name}`;
+      const relativePath = safeUploadRelativePath(safeStorageRelativePath(browserRelativePath, !hasFolderPaths, seen));
       if (!relativePath || !shouldAcceptUploadPath(relativePath)) return null;
       return { file, relativePath, size: file.size };
     })
@@ -228,7 +230,40 @@ function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
 function getFolderName(files: SelectedUploadFile[]) {
   const firstPath = files[0]?.relativePath ?? '';
   const root = firstPath.split('/').filter(Boolean)[0];
-  return root || 'Uploaded folder';
+  return root === 'Selected files' ? 'Uploaded files' : root || 'Uploaded folder';
+}
+
+function safeStorageRelativePath(input: string, flatFileSelection: boolean, seen: Map<string, number>) {
+  const rawParts = input.replace(/\\/g, '/').split('/').filter(Boolean);
+  const parts = (flatFileSelection ? ['Selected files', rawParts[rawParts.length - 1] || 'file'] : rawParts)
+    .map(safeStoragePart)
+    .filter(Boolean);
+  const deduped = dedupeLastPathPart(parts.join('/'), seen);
+  return deduped;
+}
+
+function safeStoragePart(part: string) {
+  return part
+    .normalize('NFKD')
+    .replace(/[^\w .()&'-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 120) || 'file';
+}
+
+function dedupeLastPathPart(relativePath: string, seen: Map<string, number>) {
+  const count = seen.get(relativePath) ?? 0;
+  seen.set(relativePath, count + 1);
+  if (count === 0) return relativePath;
+  const parts = relativePath.split('/');
+  const filename = parts.pop() || 'file';
+  const dot = filename.lastIndexOf('.');
+  const nextName =
+    dot > 0
+      ? `${filename.slice(0, dot)}-${count + 1}${filename.slice(dot)}`
+      : `${filename}-${count + 1}`;
+  return [...parts, nextName].join('/');
 }
 
 async function uploadSignedFiles({
