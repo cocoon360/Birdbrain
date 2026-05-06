@@ -714,7 +714,6 @@ async function runConceptPass(
     if (retry.length > concepts.length) concepts = retry;
   }
 
-  if (!concepts.length) throw new Error('Ontology concept pass produced no valid concepts.');
   return concepts;
 }
 
