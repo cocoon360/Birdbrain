@@ -202,7 +202,7 @@ function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
       const relativePath = safeUploadRelativePath(
         safeStorageRelativePath(browserRelativePath, !hasFolderPaths, seen, file.type, file.size)
       );
-      if (!relativePath || !shouldAcceptUploadPath(relativePath)) return null;
+      if (!relativePath || !browserUploadPathLooksReadable(relativePath)) return null;
       return { file, relativePath, size: file.size };
     })
     .filter((file): file is SelectedUploadFile => Boolean(file));
@@ -239,9 +239,16 @@ function safeStorageRelativePath(
 
 function appendExtensionFromMime(relativePath: string, mimeType: string, size: number) {
   const filename = relativePath.split('/').pop() || '';
-  if (/\.[a-z0-9]+$/i.test(filename)) return relativePath;
+  if (/\.[a-z0-9]+$/i.test(filename)) {
+    return shouldAcceptUploadPath(relativePath) ? relativePath : `${relativePath}.txt`;
+  }
   const ext = extensionForMimeType(mimeType) || (size > 0 ? '.txt' : '');
   return ext ? `${relativePath}${ext}` : relativePath;
+}
+
+function browserUploadPathLooksReadable(relativePath: string) {
+  if (shouldAcceptUploadPath(relativePath)) return true;
+  return /\.txt$/i.test(relativePath) && safeUploadRelativePath(relativePath);
 }
 
 function extensionForMimeType(mimeType: string) {
