@@ -88,6 +88,7 @@ export function StartupShell({
   const [status, setStatus] = useState<StartupStatusPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [rebuildFailed, setRebuildFailed] = useState(false);
   /** Step-by-step hints after a failed ontology rebuild (from API). */
   const [rebuildSteps, setRebuildSteps] = useState<string[]>([]);
   /** Set when /api/startup/status fails so we don’t look “stuck loading” forever. */
@@ -285,6 +286,7 @@ export function StartupShell({
     resetSession();
     setBusy(true);
     setMessage('');
+    setRebuildFailed(false);
     setRebuildSteps([]);
     try {
       let next = status ?? (await refreshStatus());
@@ -297,15 +299,22 @@ export function StartupShell({
         return;
       }
       if (mode === 'automatic-cached' && (next.status.missing || next.status.stale || next.status.failed)) {
-        next = (await rebuild(false)) ?? next;
+        const rebuilt = await rebuild(false);
+        if (!rebuilt) return;
+        next = rebuilt;
       } else if (mode === 'always-fresh') {
-        next = (await rebuild(true)) ?? next;
+        const rebuilt = await rebuild(true);
+        if (!rebuilt) return;
+        next = rebuilt;
       }
       if (!next?.status) return;
       if (next.status.ready) {
         onEnter();
       } else if (mode === 'manual') {
         setMessage('Project map is not ready yet. Rebuild it before entering Bird Brain.');
+      } else if (rebuildFailed) {
+        // Preserve the specific rebuild error shown by rebuild(); replacing it
+        // with the generic unavailable message hides the useful diagnosis.
       } else {
         setMessage('Bird Brain could not enter because the project map is still unavailable.');
       }
@@ -317,6 +326,7 @@ export function StartupShell({
   async function rebuild(force: boolean): Promise<StartupStatusPayload | null> {
     setBusy(true);
     setMessage('');
+    setRebuildFailed(false);
     setRebuildSteps([]);
     const res = await fetch(workspaceApiUrl('/api/startup/rebuild'), workspaceApiInit({
       method: 'POST',
@@ -330,10 +340,13 @@ export function StartupShell({
     };
     const next = await refreshStatus();
     if (!res.ok) {
+      setRebuildFailed(true);
       const parts = [json.error || 'Project map rebuild failed.'];
       if (json.hint?.trim()) parts.push(json.hint.trim());
       setMessage(parts.join(' '));
       setRebuildSteps(Array.isArray(json.steps) ? json.steps.filter((s) => typeof s === 'string' && s.trim()) : []);
+      setBusy(false);
+      return null;
     }
     setBusy(false);
     return next;

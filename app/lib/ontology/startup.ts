@@ -71,27 +71,26 @@ export async function rebuildOntology(
       });
     }
     if (isLocalDemoEngineActive(meta)) {
-      const local = buildLocalOntology(meta);
-      replaceOntologyArtifacts({
-        runId,
-        concepts: local.concepts,
-        lenses: local.lenses,
-      });
-      syncRuntimeOntologyConcepts(local.concepts);
-      completeOntologyRun({
-        runId,
-        summaryText: local.overview.project_summary,
-        overviewJson: JSON.stringify(local.overview),
-      });
-      setProjectMetaValue('ontology_last_success_signature', corpusSignature);
-      return { runId, overview: local.overview, concepts: local.concepts, lenses: local.lenses };
+      return completeLocalOntologyRun(runId, corpusSignature, meta);
     }
 
-    const packet = buildCorpusPacket();
-    const shape = describeCorpusShape(packet, meta);
-    const overview = await runOverviewPass(packet, meta, shape);
-    const concepts = await runConceptPass(packet, meta, overview, shape);
-    const lenses = await runLensPass(packet, meta, overview, concepts);
+    let packet: ReturnType<typeof buildCorpusPacket>;
+    let overview: OverviewPass;
+    let concepts: OntologyConceptRow[];
+    let lenses: StarterLensRow[];
+    try {
+      packet = buildCorpusPacket();
+      const shape = describeCorpusShape(packet, meta);
+      overview = await runOverviewPass(packet, meta, shape);
+      concepts = await runConceptPass(packet, meta, overview, shape);
+      lenses = await runLensPass(packet, meta, overview, concepts);
+    } catch (error) {
+      if (process.env.VERCEL === '1') {
+        console.warn('Hosted ontology build failed; falling back to local map.', error);
+        return completeLocalOntologyRun(runId, corpusSignature, meta);
+      }
+      throw error;
+    }
 
     replaceOntologyArtifacts({
       runId,
@@ -112,6 +111,27 @@ export async function rebuildOntology(
     failOntologyRun(runId, message);
     throw error;
   }
+}
+
+function completeLocalOntologyRun(
+  runId: number,
+  corpusSignature: string,
+  meta: ReturnType<typeof getProjectMeta>
+) {
+  const local = buildLocalOntology(meta);
+  replaceOntologyArtifacts({
+    runId,
+    concepts: local.concepts,
+    lenses: local.lenses,
+  });
+  syncRuntimeOntologyConcepts(local.concepts);
+  completeOntologyRun({
+    runId,
+    summaryText: local.overview.project_summary,
+    overviewJson: JSON.stringify(local.overview),
+  });
+  setProjectMetaValue('ontology_last_success_signature', corpusSignature);
+  return { runId, overview: local.overview, concepts: local.concepts, lenses: local.lenses };
 }
 
 export async function ensureOntologyReady(startupMode: StartupMode) {
