@@ -658,8 +658,13 @@ function buildPrompt(input: PromptInput): string {
     .map((k) => `- ${k.slug} · ${k.name} (${k.type})`)
     .join('\n');
 
-  const wordTarget = profile === 'queued' ? '130–220' : '70–125';
-  const sentenceTarget = profile === 'queued' ? '4–5' : '2–4';
+  const hostedWeb = process.env.VERCEL === '1';
+  const wordTarget = hostedWeb
+    ? profile === 'queued' ? '260–440' : '140–250'
+    : profile === 'queued' ? '130–220' : '70–125';
+  const sentenceTarget = hostedWeb
+    ? profile === 'queued' ? '6–8' : '4–6'
+    : profile === 'queued' ? '4–5' : '2–4';
 
   const taskWithEvidence = `TASK (${sentenceTarget} sentences, ~${wordTarget} words)
 Write one paragraph that is basically the BRIEF for ${entity.name}, but a little deeper and hypertext-ready. Do not write a second independent interpretation. Do not assume the reader has read anything else in ${projectName}.
@@ -673,7 +678,16 @@ Use the BRIEF as the source paragraph. You may add only 1–3 concrete details f
 
 INTERNAL routing lines may bias which snippet you foreground, but never explain navigation in prose.`;
 
-  const taskNoEvidence = `TASK (exactly two short sentences, ≤45 words total)
+  const taskNoEvidence = hostedWeb
+    ? `TASK (3–4 sentences, ≤90 words total)
+Write one paragraph about ${entity.name} for a reader trying to understand it. Use the BRIEF only — do not invent file-local details.
+
+Sentence 1: what ${entity.name} is, in plain language.
+Sentence 2: what role it seems to play inside ${projectName}.
+Sentence 3: why it matters or what question it opens.
+
+Do not hedge with "placeholder", "unconfirmed", "treat any", or apology language.`
+    : `TASK (exactly two short sentences, ≤45 words total)
 Write one paragraph about ${entity.name} for a reader trying to understand it. Use the BRIEF only — do not invent file-local details.
 
 Sentence 1: what ${entity.name} is, in plain language.
