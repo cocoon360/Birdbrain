@@ -101,11 +101,38 @@ export function StartupShell({
   const isDemoWorkspace = workspace.id === 'demo_mode';
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
 
+  const workspaceApiUrl = useCallback(
+    (path: string) => {
+      const url = new URL(path, window.location.origin);
+      url.searchParams.set('ws', workspace.id);
+      return `${url.pathname}${url.search}`;
+    },
+    [workspace.id]
+  );
+
+  const workspaceApiInit = useCallback(
+    (init?: RequestInit): RequestInit => ({
+      ...init,
+      headers: {
+        ...(init?.headers instanceof Headers
+          ? Object.fromEntries(init.headers.entries())
+          : init?.headers && !Array.isArray(init.headers)
+            ? init.headers
+            : {}),
+        'x-birdbrain-workspace': workspace.id,
+      },
+    }),
+    [workspace.id]
+  );
+
   const fetchStartupStatus = useCallback(
     async (opts?: { signal?: AbortSignal }): Promise<StartupStatusPayload | null> => {
       setStatusFetchError(null);
       try {
-        const res = await fetch('/api/startup/status', { cache: 'no-store', signal: opts?.signal });
+        const res = await fetch(
+          workspaceApiUrl('/api/startup/status'),
+          workspaceApiInit({ cache: 'no-store', signal: opts?.signal })
+        );
         const json = (await res.json()) as StartupStatusPayload & {
           error?: { code?: string; message?: string };
         };
@@ -156,7 +183,7 @@ export function StartupShell({
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/engine', { cache: 'no-store' })
+    fetch(workspaceApiUrl('/api/engine'), workspaceApiInit({ cache: 'no-store' }))
       .then((r) => r.json())
       .then((data: { provider?: string }) => {
         if (cancelled) return;
@@ -168,7 +195,7 @@ export function StartupShell({
     return () => {
       cancelled = true;
     };
-  }, [workspace.id, isDemoWorkspace]);
+  }, [workspace.id, isDemoWorkspace, workspaceApiInit, workspaceApiUrl]);
 
   useEffect(() => {
     if (!status?.status?.running || busy) return;
@@ -197,11 +224,11 @@ export function StartupShell({
     setSavingRunMode(true);
     setMessage('');
     try {
-      const res = await fetch('/api/engine', {
+      const res = await fetch(workspaceApiUrl('/api/engine'), workspaceApiInit({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider: 'local' }),
-      });
+      }));
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         setMessage(body?.error ?? 'Could not save run mode.');
@@ -218,14 +245,14 @@ export function StartupShell({
     setMessage('');
     setRebuildSteps([]);
     try {
-      const res = await fetch('/api/workspace/ingest', {
+      const res = await fetch(workspaceApiUrl('/api/workspace/ingest'), workspaceApiInit({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           workspace_id: workspace.id,
           include_code: includeCode,
         }),
-      });
+      }));
       const json = (await res.json()) as {
         error?: string;
         stats?: { total: number; added: number; updated: number };
@@ -291,11 +318,11 @@ export function StartupShell({
     setBusy(true);
     setMessage('');
     setRebuildSteps([]);
-    const res = await fetch('/api/startup/rebuild', {
+    const res = await fetch(workspaceApiUrl('/api/startup/rebuild'), workspaceApiInit({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode, force }),
-    });
+    }));
     const json = (await res.json()) as {
       error?: string;
       hint?: string;
