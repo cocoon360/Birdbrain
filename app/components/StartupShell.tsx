@@ -14,6 +14,10 @@ type RunMode = 'local' | 'ai';
 interface CorpusStatsPayload {
   total_docs: number;
   total_chunks: number;
+  total_entities: number;
+  total_ontology_concepts: number;
+  total_pdf_docs: number;
+  total_pdf_chunks: number;
   last_ingested: number | null;
 }
 
@@ -747,6 +751,29 @@ export function StartupShell({
           )}
         </div>
 
+        {status?.status && status.stats && (
+          <div className="metro-surface" style={{ padding: '14px 16px', marginBottom: space.md }}>
+            <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
+              diagnostics
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              <DiagnosticRow label="workspace" value={status.workspace?.source_kind ?? 'unknown'} />
+              <DiagnosticRow label="documents" value={`${status.stats.total_docs}`} />
+              <DiagnosticRow label="chunks" value={`${status.stats.total_chunks}`} />
+              <DiagnosticRow label="entities" value={`${status.stats.total_entities}`} />
+              <DiagnosticRow label="ontology concepts" value={`${status.stats.total_ontology_concepts}`} />
+              <DiagnosticRow label="pdf docs" value={`${status.stats.total_pdf_docs}`} />
+              <DiagnosticRow label="pdf chunks" value={`${status.stats.total_pdf_chunks}`} />
+              <DiagnosticRow label="map state" value={diagnosticMapState(status.status)} />
+            </div>
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 11, color: '#555', lineHeight: 1.45 }}>
+              Corpus signature: {status.status.current_corpus_signature || 'none'}
+              <br />
+              Project-map signature: {status.status.ontology_corpus_signature || 'none'}
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: 10, marginTop: 'auto', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -872,6 +899,24 @@ function ChecklistRow({ label, ok, invert = false }: { label: string; ok: boolea
       </span>
     </div>
   );
+}
+
+function DiagnosticRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
+      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <span style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+    </div>
+  );
+}
+
+function diagnosticMapState(status: StartupStatusPayload['status']) {
+  if (status.running) return 'running';
+  if (status.ready) return 'ready';
+  if (status.failed) return 'failed';
+  if (status.stale) return 'stale';
+  if (status.missing) return 'missing';
+  return 'not ready';
 }
 
 function projectMapUnavailableMessage(status: StartupStatusPayload['status']) {
