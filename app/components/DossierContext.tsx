@@ -84,6 +84,12 @@ function ontologySignatureKey(workspaceId: string | null) {
     : 'birdbrain:ontology-signature';
 }
 
+function workspaceApiPath(path: string, workspaceId: string | null) {
+  if (!workspaceId) return path;
+  const params = new URLSearchParams({ ws: workspaceId });
+  return `${path}?${params.toString()}`;
+}
+
 interface BranchStore {
   schemaVersion: number;
   branches: BranchRecord[];
@@ -202,7 +208,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     }
 
     let cancelled = false;
-    fetch('/api/dossier/branches', { cache: 'no-store' })
+    fetch(workspaceApiPath('/api/dossier/branches', workspaceId), { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return;
@@ -262,7 +268,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!branchStoreReady) return;
     saveBranches(branchStore, workspaceId);
-    void fetch('/api/dossier/branches', {
+    void fetch(workspaceApiPath('/api/dossier/branches', workspaceId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

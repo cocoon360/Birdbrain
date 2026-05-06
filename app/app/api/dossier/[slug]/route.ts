@@ -10,6 +10,7 @@ import {
   getStartupStatus,
   deleteSynthesisCacheForSlug,
   deletePrecontextForSlug,
+  promoteCandidate,
 } from '@/lib/db/queries';
 import {
   dossierCacheProfile,
@@ -88,7 +89,11 @@ export async function GET(
     const fromSlug = search.get('from');
     const rootSlug = search.get('root');
     const startup = getStartupStatus();
-    const concept = getEntityBySlug(slug);
+    let concept = getEntityBySlug(slug);
+    const emergedPhrase = search.get('emerged');
+    if (!concept && emergedPhrase?.trim()) {
+      concept = promoteCandidate(emergedPhrase, fromSlug);
+    }
     if (!concept) return NextResponse.json({ error: 'Concept not found' }, { status: 404 });
 
     const related = getRelatedEntities(slug, 10);

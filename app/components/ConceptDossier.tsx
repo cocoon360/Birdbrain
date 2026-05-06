@@ -123,6 +123,7 @@ export function ConceptDossier() {
   const [data, setData] = useState<DossierData | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<DossierError | null>(null);
+  const [emergedCandidateNames, setEmergedCandidateNames] = useState<Record<string, string>>({});
   const [showEvidence, setShowEvidence] = useState(false);
   const [queuingPhrase, setQueuingPhrase] = useState<string | null>(null);
   const [queueActivity, setQueueActivity] = useState<'idle' | 'status' | 'generating'>('idle');
@@ -138,6 +139,7 @@ export function ConceptDossier() {
 
   const requestMode: 'live' | 'queued' = dossierViewMode === 'spanify' ? 'live' : 'queued';
   const effectiveFork: 'default' | 'spanify' = dossierViewMode === 'spanify' ? 'spanify' : 'default';
+  const emergedCandidateName = conceptSlug ? emergedCandidateNames[conceptSlug] ?? null : null;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -164,7 +166,7 @@ export function ConceptDossier() {
     setData(null);
     setLoadError(null);
     setShowEvidence(false);
-    fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId))
+    fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName))
       .then(async (r) => {
         const text = await r.text();
         let parsed: DossierData | { error?: string | DossierError };
@@ -197,7 +199,7 @@ export function ConceptDossier() {
         markBranchStatus(conceptSlug, 'idle');
       })
       .finally(() => setLoading(false));
-  }, [conceptSlug, requestMode, branchContext.branchId, branchContext.fromSlug, branchContext.rootSlug, markBranchStatus, effectiveFork, workspaceId]);
+  }, [conceptSlug, requestMode, branchContext.branchId, branchContext.fromSlug, branchContext.rootSlug, markBranchStatus, effectiveFork, workspaceId, emergedCandidateName]);
 
   useEffect(() => {
     if (!conceptSlug || requestMode !== 'queued' || !data?.pending) return;
@@ -213,7 +215,7 @@ export function ConceptDossier() {
         } else {
           setQueueActivity('idle');
         }
-        const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId));
+        const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName));
         const next = (await res.json()) as DossierData;
         setData(next);
         markBranchStatus(conceptSlug, dossierBranchLooksPending(next) ? 'pending' : 'ready');
@@ -237,6 +239,7 @@ export function ConceptDossier() {
     markBranchStatus,
     effectiveFork,
     workspaceId,
+    emergedCandidateName,
   ]);
 
   // Log every candidate span shown in the current paragraph as an impression.
@@ -278,7 +281,7 @@ export function ConceptDossier() {
     if (!conceptSlug || !data) return;
     setRegenerating(true);
     try {
-      const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId), {
+      const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -320,6 +323,10 @@ export function ConceptDossier() {
       });
       const body = (await res.json()) as { slug?: string; name?: string; error?: string };
       if (body.slug) {
+        setEmergedCandidateNames((prev) => ({
+          ...prev,
+          [body.slug!]: body.name || phrase,
+        }));
         openConcept(body.slug, {
           branch: 'current',
           source: 'candidate',
@@ -504,7 +511,7 @@ export function ConceptDossier() {
               if (!conceptSlug) return;
               setLoading(true);
               setLoadError(null);
-              fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId)}&t=${Date.now()}`)
+              fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName)}&t=${Date.now()}`)
                 .then((r) => r.json())
                 .then((d) => {
                   setData(d);
@@ -654,7 +661,7 @@ export function ConceptDossier() {
               onRetry={() => {
                 if (!conceptSlug) return;
                 setLoading(true);
-                fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId)}&t=${Date.now()}`)
+                fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName)}&t=${Date.now()}`)
                   .then((r) => r.json())
                   .then((d) => {
                     setData(d);
@@ -676,7 +683,7 @@ export function ConceptDossier() {
             onRetry={() => {
               if (!conceptSlug) return;
               setLoading(true);
-              fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId), {
+              fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1125,15 +1132,17 @@ function buildDossierUrl(
   mode: 'live' | 'queued',
   branchContext: { branchId: string | null; rootSlug: string | null; fromSlug: string | null },
   fork: 'default' | 'spanify' = 'default',
-  workspaceId?: string | null
+  workspaceId?: string | null,
+  emergedCandidateName?: string | null
 ) {
   const params = new URLSearchParams({ mode });
   if (workspaceId) params.set('ws', workspaceId);
+  if (emergedCandidateName) params.set('emerged', emergedCandidateName);
   if (mode === 'live' && fork === 'spanify') params.set('fork', 'spanify');
   if (branchContext.fromSlug) params.set('from', branchContext.fromSlug);
   if (branchContext.rootSlug) params.set('root', branchContext.rootSlug);
   if (branchContext.branchId) params.set('branch', branchContext.branchId);
-  return `/api/dossier/${slug}?${params.toString()}`;
+  return `/api/dossier/${encodeURIComponent(slug)}?${params.toString()}`;
 }
 
 function workspaceApiPath(path: string, workspaceId: string | null, params: Record<string, string> = {}) {

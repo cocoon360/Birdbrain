@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { promoteCandidate, getSynthesisForSlug, getStartupStatus } from '@/lib/db/queries';
+import {
+  enqueueSynthesis,
+  promoteCandidate,
+  getSynthesisForSlug,
+  getStartupStatus,
+} from '@/lib/db/queries';
 import { withWorkspaceRoute } from '@/lib/workspaces/route';
 
 interface QueueBody {
@@ -27,6 +32,11 @@ export async function POST(req: NextRequest) {
 
     try {
       const entity = promoteCandidate(body.phrase, body.contextSlug ?? null);
+      enqueueSynthesis({
+        entityId: entity.id,
+        contextSlug: body.contextSlug ?? null,
+        profile: 'queued',
+      });
       const hasSynthesis =
         Boolean(getSynthesisForSlug(entity.slug, 'live')) ||
         Boolean(getSynthesisForSlug(entity.slug, 'queued'));
