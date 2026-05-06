@@ -18,6 +18,7 @@ data/
 node_modules/
 .next/
 out/
+app/.vercel/
 
 # ── Rust / Tauri ───────────────────────────────────────────
 src-tauri/target/
