@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
+import { resolveAppDataDir } from '@/lib/runtime/data-dir';
 
 // Workspace registry. A workspace is a folder on disk that Bird Brain reads,
 // while Bird Brain's own app data lives under the repo-level data/ folder. We
@@ -33,9 +34,7 @@ interface RegistryFile {
 const LEGACY_HOME_DIR = path.join(os.homedir(), '.birdbrain');
 const LEGACY_REGISTRY_PATH = path.join(LEGACY_HOME_DIR, 'workspaces.json');
 const LEGACY_WORKSPACE_DB_DIR = path.join(LEGACY_HOME_DIR, 'workspace-dbs');
-const APP_DATA_DIR = process.env.BIRDBRAIN_DATA_DIR
-  ? path.resolve(process.env.BIRDBRAIN_DATA_DIR)
-  : path.resolve(process.cwd(), path.basename(process.cwd()) === 'app' ? '..' : '.', 'data');
+const APP_DATA_DIR = resolveAppDataDir();
 const REGISTRY_PATH = path.join(APP_DATA_DIR, 'workspaces.json');
 const WORKSPACE_DB_DIR = path.join(APP_DATA_DIR, 'workspace-dbs');
 const DEFAULT_FILE: RegistryFile = { schemaVersion: 1, workspaces: [] };

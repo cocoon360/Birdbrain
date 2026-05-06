@@ -39,6 +39,12 @@ function hostedProviderForWorkspace(rawProvider: EngineProvider): EngineProvider
   return 'openai';
 }
 
+function hostedOpenAIModel() {
+  const configured = (process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.OPENAI_MODEL || '').trim();
+  if (/^gpt-[\w.-]+$/i.test(configured)) return configured;
+  return 'gpt-4o-mini';
+}
+
 function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> {
   if (provider === 'anthropic') {
     return {
@@ -49,7 +55,9 @@ function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> 
   }
   if (provider === 'openai') {
     return {
-      model: process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.OPENAI_MODEL || null,
+      model: process.env.VERCEL === '1'
+        ? hostedOpenAIModel()
+        : process.env.BIRDBRAIN_HOSTED_ENGINE_MODEL || process.env.OPENAI_MODEL || null,
       apiKeyEnvVar: process.env.BIRDBRAIN_HOSTED_ENGINE_API_KEY_ENV || 'OPENAI_API_KEY',
       endpoint: process.env.BIRDBRAIN_HOSTED_ENGINE_ENDPOINT || null,
     };

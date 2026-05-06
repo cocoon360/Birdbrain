@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { getCurrentWorkspace } from '../workspaces/context';
 import { readRequestSecret } from './request-secrets';
+import { resolveAppDataDir } from '../runtime/data-dir';
 
 // Secret resolution order for API keys (OpenAI, Anthropic, etc.):
 //   1. Registered resolver — used by the Tauri wrapper to proxy to the
@@ -24,9 +25,7 @@ export function registerSecretResolver(resolver: SecretResolver | null) {
   registered = resolver;
 }
 
-const LOCAL_SECRETS_DIR = process.env.BIRDBRAIN_DATA_DIR
-  ? path.resolve(process.env.BIRDBRAIN_DATA_DIR)
-  : path.resolve(process.cwd(), path.basename(process.cwd()) === 'app' ? '..' : '.', 'data');
+const LOCAL_SECRETS_DIR = resolveAppDataDir();
 const LOCAL_SECRETS_PATH = path.join(LOCAL_SECRETS_DIR, 'secrets.json');
 const LEGACY_LOCAL_SECRETS_PATH = path.join(os.homedir(), '.birdbrain', 'secrets.json');
 const SESSION_SECRETS_DIR = path.join(LOCAL_SECRETS_DIR, 'session-secrets');
