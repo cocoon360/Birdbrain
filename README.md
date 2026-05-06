@@ -21,6 +21,17 @@ interaction.
 - **Interfaces:** Web app + Tauri desktop wrapper
 - **Engine support:** Cursor CLI, OpenAI, Anthropic, Ollama, Demo Mode
 
+<img src="https://cocoon360.github.io/portfoliosite/photos/birdbrain-hub-engine.png" alt="Bird Brain hub and engine settings" width="900" />
+
+<table>
+  <tr>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.13.56%E2%80%AFAM.png" alt="Bird Brain workspace picker" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.14.16%E2%80%AFAM.png" alt="Bird Brain project setup" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.15.59%E2%80%AFAM.png" alt="Bird Brain concept map" width="220" /></td>
+    <td><img src="https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.18.01%E2%80%AFAM.png" alt="Bird Brain linked brief" width="220" /></td>
+  </tr>
+</table>
+
 ## Quick start (2 minutes)
 
 Install **Node.js 20 or 22** (npm 10+ ships with Node.js), then from repo root:
@@ -60,18 +71,6 @@ use the engine drawer, environment variables (`OPENAI_API_KEY`,
 
 For desktop/Tauri build and packaging instructions, see
 [RUNNING_THE_PROTOTYPE.md](RUNNING_THE_PROTOTYPE.md).
-
-## Screenshots and photos
-
-![Bird Brain workspace picker](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.13.56%E2%80%AFAM.png)
-
-![Bird Brain project setup](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.14.16%E2%80%AFAM.png)
-
-![Bird Brain concept map](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.15.59%E2%80%AFAM.png)
-
-![Bird Brain linked brief](https://cocoon360.github.io/portfoliosite/photos/Screenshot%202026-04-28%20at%2011.18.01%E2%80%AFAM.png)
-
-![Bird Brain hub and engine settings](https://cocoon360.github.io/portfoliosite/photos/birdbrain-hub-engine.png)
 
 ## Why it exists
 
