@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
+import 'pdf-parse/worker';
 
 export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'pdf' | 'code';
 

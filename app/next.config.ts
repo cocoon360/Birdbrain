@@ -10,7 +10,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   ...(process.env.BIRDBRAIN_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   allowedDevOrigins: getAllowedDevOrigins(),
-  serverExternalPackages: ["better-sqlite3"],
+  serverExternalPackages: ["better-sqlite3", "pdf-parse"],
 };
 
 export default nextConfig;
