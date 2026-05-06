@@ -20,9 +20,27 @@ import { findPossibleEvidenceConflicts } from '@/lib/ai/evidence-conflicts';
 import { CursorAgentError } from '@/lib/ai/cursor-agent';
 import { EngineError, isLocalDemoEngineActive } from '@/lib/engine';
 import { withWorkspaceRoute } from '@/lib/workspaces/route';
+import { withWorkspaceId, type WorkspaceContext } from '@/lib/workspaces/context';
 
 // Next.js: allow up to 3 minutes for inline LLM synthesis.
 export const maxDuration = 180;
+
+function requestedWorkspaceId(req: NextRequest) {
+  return (req.nextUrl.searchParams.get('ws') || req.headers.get('x-birdbrain-workspace') || '').trim();
+}
+
+function withDossierWorkspace(
+  req: NextRequest,
+  handler: (ctx: WorkspaceContext) => Promise<NextResponse | Response>
+) {
+  // Vercel's dynamic route function has been flaky about resolving the demo
+  // workspace through the generic wrapper. Demo Mode is public and pinned, so
+  // route it explicitly when the request names it.
+  if (requestedWorkspaceId(req) === 'demo_mode') {
+    return withWorkspaceId('demo_mode', handler);
+  }
+  return withWorkspaceRoute(req, handler);
+}
 
 function getCachedDossierForMode(slug: string, preferredProfile: string, demoMode: boolean) {
   const preferred = getSynthesisForSlug(slug, preferredProfile);
@@ -58,7 +76,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
-  return withWorkspaceRoute(req, async (ctx) => {
+  return withDossierWorkspace(req, async (ctx) => {
     const { slug } = await context.params;
     const search = req.nextUrl.searchParams;
     const profile = search.get('mode') === 'live' ? 'live' : 'queued';
@@ -219,7 +237,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
-  return withWorkspaceRoute(req, async (ctx) => {
+  return withDossierWorkspace(req, async (ctx) => {
     const { slug } = await context.params;
     let body: RegenerateBody = {};
     try {

@@ -162,7 +162,7 @@ export function ConceptDossier() {
     setLoading(true);
     setData(null);
     setShowEvidence(false);
-    fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork))
+    fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId))
       .then(async (r) => {
         const text = await r.text();
         try {
@@ -182,7 +182,7 @@ export function ConceptDossier() {
         markBranchStatus(conceptSlug, 'idle');
       })
       .finally(() => setLoading(false));
-  }, [conceptSlug, requestMode, branchContext.branchId, branchContext.fromSlug, branchContext.rootSlug, markBranchStatus, effectiveFork]);
+  }, [conceptSlug, requestMode, branchContext.branchId, branchContext.fromSlug, branchContext.rootSlug, markBranchStatus, effectiveFork, workspaceId]);
 
   useEffect(() => {
     if (!conceptSlug || requestMode !== 'queued' || !data?.pending) return;
@@ -198,7 +198,7 @@ export function ConceptDossier() {
         } else {
           setQueueActivity('idle');
         }
-        const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork));
+        const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId));
         const next = (await res.json()) as DossierData;
         setData(next);
         markBranchStatus(conceptSlug, dossierBranchLooksPending(next) ? 'pending' : 'ready');
@@ -221,6 +221,7 @@ export function ConceptDossier() {
     branchContext.rootSlug,
     markBranchStatus,
     effectiveFork,
+    workspaceId,
   ]);
 
   // Log every candidate span shown in the current paragraph as an impression.
@@ -262,7 +263,7 @@ export function ConceptDossier() {
     if (!conceptSlug || !data) return;
     setRegenerating(true);
     try {
-      const res = await fetch(`/api/dossier/${encodeURIComponent(conceptSlug)}`, {
+      const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -604,7 +605,7 @@ export function ConceptDossier() {
               onRetry={() => {
                 if (!conceptSlug) return;
                 setLoading(true);
-                fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork)}&t=${Date.now()}`)
+                fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId)}&t=${Date.now()}`)
                   .then((r) => r.json())
                   .then((d) => {
                     setData(d);
@@ -626,7 +627,7 @@ export function ConceptDossier() {
             onRetry={() => {
               if (!conceptSlug) return;
               setLoading(true);
-              fetch(`/api/dossier/${encodeURIComponent(conceptSlug)}`, {
+              fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1074,9 +1075,11 @@ function buildDossierUrl(
   slug: string,
   mode: 'live' | 'queued',
   branchContext: { branchId: string | null; rootSlug: string | null; fromSlug: string | null },
-  fork: 'default' | 'spanify' = 'default'
+  fork: 'default' | 'spanify' = 'default',
+  workspaceId?: string | null
 ) {
   const params = new URLSearchParams({ mode });
+  if (workspaceId) params.set('ws', workspaceId);
   if (mode === 'live' && fork === 'spanify') params.set('fork', 'spanify');
   if (branchContext.fromSlug) params.set('from', branchContext.fromSlug);
   if (branchContext.rootSlug) params.set('root', branchContext.rootSlug);
