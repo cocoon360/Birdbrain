@@ -122,6 +122,7 @@ export function ConceptDossier() {
   const workspaceId = workspace?.id ?? null;
   const [data, setData] = useState<DossierData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<DossierError | null>(null);
   const [showEvidence, setShowEvidence] = useState(false);
   const [queuingPhrase, setQueuingPhrase] = useState<string | null>(null);
   const [queueActivity, setQueueActivity] = useState<'idle' | 'status' | 'generating'>('idle');
@@ -161,24 +162,38 @@ export function ConceptDossier() {
     }
     setLoading(true);
     setData(null);
+    setLoadError(null);
     setShowEvidence(false);
     fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId))
       .then(async (r) => {
         const text = await r.text();
+        let parsed: DossierData | { error?: string | DossierError };
         try {
-          return JSON.parse(text) as DossierData;
+          parsed = JSON.parse(text) as DossierData | { error?: string | DossierError };
         } catch {
-          throw new Error(
-            r.ok ? 'Dossier response was not JSON' : `Dossier request failed (${r.status})`
-          );
+          throw new Error(r.ok ? 'Dossier response was not JSON' : `Dossier request failed (${r.status})`);
         }
+        if (!r.ok || !('concept' in parsed)) {
+          const rawError = parsed.error;
+          const message =
+            typeof rawError === 'string'
+              ? rawError
+              : rawError?.message || `Dossier request failed (${r.status})`;
+          throw new Error(message);
+        }
+        return parsed;
       })
       .then((d) => {
         setData(d);
+        setLoadError(null);
         markBranchStatus(conceptSlug, dossierBranchLooksPending(d) ? 'pending' : 'ready');
       })
-      .catch(() => {
+      .catch((error) => {
         setData(null);
+        setLoadError({
+          code: 'dossier-load-failed',
+          message: error instanceof Error ? error.message : 'Could not load this dossier.',
+        });
         markBranchStatus(conceptSlug, 'idle');
       })
       .finally(() => setLoading(false));
@@ -296,19 +311,25 @@ export function ConceptDossier() {
       source: 'prose',
     });
     setQueuingPhrase(phrase);
+    setLoadError(null);
     try {
-      const res = await fetch('/api/dossier/queue', {
+      const res = await fetch(workspaceApiPath('/api/dossier/queue', workspaceId), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phrase, contextSlug: conceptSlug }),
       });
-      const body = await res.json();
+      const body = (await res.json()) as { slug?: string; name?: string; error?: string };
       if (body.slug) {
         openConcept(body.slug, {
           branch: 'current',
           source: 'candidate',
           label: body.name,
           spawnSuggestion: true,
+        });
+      } else {
+        setLoadError({
+          code: 'candidate-promotion-failed',
+          message: body.error || `Could not create a dossier for "${phrase}".`,
         });
       }
     } finally {
@@ -471,6 +492,34 @@ export function ConceptDossier() {
             accent={typeColor}
             mode={requestMode}
             branchContextName={branchContextName}
+          />
+        )}
+
+        {!loading && loadError && !data && (
+          <PendingBanner
+            name={targetName}
+            error={loadError}
+            pendingStage="dossier"
+            onRetry={() => {
+              if (!conceptSlug) return;
+              setLoading(true);
+              setLoadError(null);
+              fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId)}&t=${Date.now()}`)
+                .then((r) => r.json())
+                .then((d) => {
+                  setData(d);
+                  markBranchStatus(conceptSlug, dossierBranchLooksPending(d) ? 'pending' : 'ready');
+                })
+                .catch((error) => {
+                  setLoadError({
+                    code: 'dossier-load-failed',
+                    message: error instanceof Error ? error.message : 'Could not load this dossier.',
+                  });
+                })
+                .finally(() => setLoading(false));
+            }}
+            mode={requestMode}
+            queueActivity={queueActivity}
           />
         )}
 
