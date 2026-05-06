@@ -148,9 +148,9 @@ function hostedReasoningEffort() {
   const configured = (
     process.env.BIRDBRAIN_HOSTED_ENGINE_REASONING_EFFORT ||
     process.env.BIRDBRAIN_OPENAI_REASONING_EFFORT ||
-    'medium'
+    'low'
   ).trim().toLowerCase();
-  return REASONING_EFFORTS.has(configured) ? configured : 'medium';
+  return REASONING_EFFORTS.has(configured) ? configured : 'low';
 }
 
 function delay(ms: number) {

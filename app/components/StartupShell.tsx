@@ -99,8 +99,11 @@ export function StartupShell({
   const [runMode, setRunMode] = useState<RunMode>('ai');
   const [savingRunMode, setSavingRunMode] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
+  const [isHostedWeb, setIsHostedWeb] = useState<boolean | null>(null);
   const isDemoWorkspace = workspace.id === 'demo_mode';
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
+  const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
+  const showStartupModeChooser = isHostedWeb === false;
 
   const workspaceApiUrl = useCallback(
     (path: string) => {
@@ -186,12 +189,17 @@ export function StartupShell({
     let cancelled = false;
     fetch(workspaceApiUrl('/api/engine'), workspaceApiInit({ cache: 'no-store' }))
       .then((r) => r.json())
-      .then((data: { provider?: string }) => {
+      .then((data: { provider?: string; hosted?: boolean }) => {
         if (cancelled) return;
+        setIsHostedWeb(Boolean(data.hosted));
+        if (data.hosted) setMode('automatic-cached');
         setRunMode(data.provider === 'local' && isDemoWorkspace ? 'local' : 'ai');
       })
       .catch(() => {
-        if (!cancelled) setRunMode(isDemoWorkspace ? 'local' : 'ai');
+        if (!cancelled) {
+          setIsHostedWeb(null);
+          setRunMode(isDemoWorkspace ? 'local' : 'ai');
+        }
       });
     return () => {
       cancelled = true;
@@ -298,11 +306,11 @@ export function StartupShell({
         setMessage('Project map is already building. This screen will refresh when it finishes.');
         return;
       }
-      if (mode === 'automatic-cached' && (next.status.missing || next.status.stale || next.status.failed)) {
+      if (activeStartupMode === 'automatic-cached' && (next.status.missing || next.status.stale || next.status.failed)) {
         const rebuilt = await rebuild(false);
         if (!rebuilt) return;
         next = rebuilt;
-      } else if (mode === 'always-fresh') {
+      } else if (activeStartupMode === 'always-fresh') {
         const rebuilt = await rebuild(true);
         if (!rebuilt) return;
         next = rebuilt;
@@ -310,7 +318,7 @@ export function StartupShell({
       if (!next?.status) return;
       if (next.status.ready) {
         onEnter();
-      } else if (mode === 'manual') {
+      } else if (activeStartupMode === 'manual') {
         setMessage('Project map is not ready yet. Rebuild it before entering Bird Brain.');
       } else if (rebuildFailed) {
         // Preserve the specific rebuild error shown by rebuild(); replacing it
@@ -331,7 +339,7 @@ export function StartupShell({
     const res = await fetch(workspaceApiUrl('/api/startup/rebuild'), workspaceApiInit({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode, force }),
+      body: JSON.stringify({ mode: activeStartupMode, force }),
     }));
     const json = (await res.json()) as {
       error?: string;
@@ -519,35 +527,50 @@ export function StartupShell({
             ))}
           </div>
         </div>
-        <div style={{ marginTop: space.lg }}>
-          <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
-            startup mode
-          </div>
-          <div className="metro-surface" style={{ padding: 0, overflow: 'hidden' }}>
-            {(Object.keys(MODE_COPY) as StartupMode[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={`metro-list-row${mode === key ? ' metro-list-row--selected' : ''}`}
-                onClick={() => setMode(key)}
-              >
-                <div
-                  style={{
-                    fontSize: type.body,
-                    fontWeight: 600,
-                    color: mode === key ? 'var(--accent)' : 'var(--text)',
-                    marginBottom: 4,
-                  }}
+        {showStartupModeChooser ? (
+          <div style={{ marginTop: space.lg }}>
+            <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
+              startup mode
+            </div>
+            <div className="metro-surface" style={{ padding: 0, overflow: 'hidden' }}>
+              {(Object.keys(MODE_COPY) as StartupMode[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`metro-list-row${mode === key ? ' metro-list-row--selected' : ''}`}
+                  onClick={() => setMode(key)}
                 >
-                  {MODE_COPY[key].title}
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.42 }}>
-                  {MODE_COPY[key].description}
-                </div>
-              </button>
-            ))}
+                  <div
+                    style={{
+                      fontSize: type.body,
+                      fontWeight: 600,
+                      color: mode === key ? 'var(--accent)' : 'var(--text)',
+                      marginBottom: 4,
+                    }}
+                  >
+                    {MODE_COPY[key].title}
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.42 }}>
+                    {MODE_COPY[key].description}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="metro-surface" style={{ marginTop: space.lg, padding: '12px 14px' }}>
+            <div
+              className="metro-subtitle"
+              style={{ marginBottom: 8, color: 'var(--accent)' }}
+            >
+              hosted startup
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>
+              The web demo reuses the latest project map when it can and rebuilds only when the
+              uploaded folder is new, stale, or missing a map.
+            </div>
+          </div>
+        )}
       </div>
 
       <div
@@ -699,7 +722,7 @@ export function StartupShell({
           >
             {ingesting ? 'scanning…' : 're-scan folder'}
           </button>
-          {canEnter && (
+          {canEnter && !isHostedWeb && (
             <button
               type="button"
               onClick={() => rebuild(true)}
