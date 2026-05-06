@@ -13,6 +13,8 @@ interface EngineConfig {
   endpoint: string;
   api_key_env: string;
   default_model: string;
+  hosted?: boolean;
+  allowed_providers?: Provider[];
 }
 
 interface TestResult {
@@ -94,9 +96,12 @@ export function EngineSettingsDrawer({
   const [cliShowAll, setCliShowAll] = useState(false);
   const [cliModelsLoading, setCliModelsLoading] = useState(false);
   const [cliModelsError, setCliModelsError] = useState<string | null>(null);
-  const providerOptions: Provider[] = isDemoWorkspace
+  const fallbackProviderOptions: Provider[] = isDemoWorkspace
     ? ['local', 'cursor-cli', 'openai', 'anthropic', 'ollama']
     : ['cursor-cli', 'openai', 'anthropic', 'ollama'];
+  const providerOptions: Provider[] = config?.allowed_providers?.length
+    ? config.allowed_providers
+    : fallbackProviderOptions;
 
   function chooseProvider(next: Provider) {
     if (next === 'local' && !isDemoWorkspace) return;
@@ -149,7 +154,9 @@ export function EngineSettingsDrawer({
       .then((r) => r.json())
       .then((data: EngineConfig) => {
         setConfig(data);
-        setProvider(data.provider === 'local' && !isDemoWorkspace ? 'cursor-cli' : data.provider);
+        const allowed = data.allowed_providers?.length ? data.allowed_providers : fallbackProviderOptions;
+        const nextProvider = data.provider === 'local' && !isDemoWorkspace ? allowed[0] : data.provider;
+        setProvider(allowed.includes(nextProvider) ? nextProvider : allowed[0]);
         setModel(data.provider === 'local' || data.model === 'no-ai' ? '' : data.model || '');
         setEndpoint(data.endpoint || '');
         setApiKeyEnv(data.api_key_env || '');

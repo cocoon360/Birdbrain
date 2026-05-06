@@ -67,7 +67,7 @@ const RUN_MODE_COPY: Record<RunMode, { title: string; description: string }> = {
   },
   ai: {
     title: 'Configure AI',
-    description: 'Use Cursor CLI, Ollama, OpenAI, or Anthropic for richer project maps and generated dossiers.',
+    description: 'Use the hosted OpenAI engine for richer project maps and generated dossiers.',
   },
 };
 

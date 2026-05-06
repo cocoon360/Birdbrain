@@ -43,6 +43,15 @@ function resolveEngineConfigForTest(body: TestBody) {
   return { provider, model, endpoint, apiKeyEnvVar };
 }
 
+function isHostedWeb() {
+  return process.env.VERCEL === '1';
+}
+
+function providerAllowedForHostedDemo(provider: EngineProvider, workspaceId: string) {
+  if (!isHostedWeb()) return true;
+  return provider === 'openai' || (workspaceId === 'demo_mode' && provider === 'local');
+}
+
 export async function POST(req: NextRequest) {
   return withWorkspaceRoute(req, async (ctx) => {
     let body: TestBody = {};
@@ -53,13 +62,14 @@ export async function POST(req: NextRequest) {
     }
 
     const merged = resolveEngineConfigForTest(body);
-    const allowLocal = ctx.id === 'demo_mode';
-    if (merged.provider === 'local' && !allowLocal) {
+    if (!providerAllowedForHostedDemo(merged.provider, ctx.id)) {
       return NextResponse.json(
         {
           ok: false,
-          provider: 'local',
-          message: 'Demo mode is only available for the bundled Demo Mode workspace.',
+          provider: merged.provider,
+          message: isHostedWeb()
+            ? 'Hosted demo supports Demo Mode and OpenAI only.'
+            : 'Demo mode is only available for the bundled Demo Mode workspace.',
         },
         { status: 403 }
       );

@@ -13,8 +13,21 @@ import {
 // Reads / writes the engine config for the active workspace. Lives here
 // because engine config is a workspace-scoped value stored in project_meta.
 
+function isHostedWeb() {
+  return process.env.VERCEL === '1';
+}
+
+function allowedProvidersForWorkspace(workspaceId: string): EngineProvider[] {
+  if (!isHostedWeb()) {
+    return workspaceId === 'demo_mode'
+      ? ['local', 'cursor-cli', 'openai', 'anthropic', 'ollama']
+      : ['cursor-cli', 'openai', 'anthropic', 'ollama'];
+  }
+  return workspaceId === 'demo_mode' ? ['local', 'openai'] : ['openai'];
+}
+
 export async function GET(req: Request) {
-  return withWorkspaceRoute(req, async () => {
+  return withWorkspaceRoute(req, async (ctx) => {
     const meta = getProjectMeta();
     const engine = getEngineForWorkspace();
     const effective = resolveWorkspaceEngineConfig(meta);
@@ -35,6 +48,8 @@ export async function GET(req: Request) {
       endpoint: meta.engine_endpoint,
       api_key_env: meta.engine_api_key_env,
       default_model: effectiveEngine.defaultModel,
+      hosted: isHostedWeb(),
+      allowed_providers: allowedProvidersForWorkspace(ctx.id),
     });
   });
 }
@@ -67,10 +82,10 @@ export async function PUT(req: NextRequest) {
         { status: 400 }
       );
     }
-    const allowLocal = ctx.id === 'demo_mode';
-    if (body.provider === 'local' && !allowLocal) {
+    const allowedProviders = allowedProvidersForWorkspace(ctx.id);
+    if (!allowedProviders.includes(body.provider)) {
       return NextResponse.json(
-        { error: 'Demo mode is only available for the bundled Demo Mode workspace.' },
+        { error: isHostedWeb() ? 'Hosted demo supports Demo Mode and OpenAI only.' : 'Demo mode is only available for the bundled Demo Mode workspace.' },
         { status: 403 }
       );
     }
@@ -87,6 +102,8 @@ export async function PUT(req: NextRequest) {
       endpoint: next.endpoint ?? '',
       api_key_env: next.apiKeyEnvVar ?? '',
       default_model: engine.defaultModel,
+      hosted: isHostedWeb(),
+      allowed_providers: allowedProviders,
     });
   });
 }

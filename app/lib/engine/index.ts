@@ -26,14 +26,17 @@ export function isDemoWorkspaceActive(): boolean {
 
 function hostedDefaultProvider(): EngineProvider {
   const configured = process.env.BIRDBRAIN_HOSTED_ENGINE_PROVIDER?.trim();
-  if (configured && isEngineProvider(configured) && configured !== 'local') return configured;
-  if (process.env.OPENAI_API_KEY) return 'openai';
-  if (process.env.ANTHROPIC_API_KEY) return 'anthropic';
+  if (configured === 'openai') return 'openai';
   return 'openai';
 }
 
 function defaultProviderForWorkspace(): EngineProvider {
   return process.env.VERCEL === '1' ? hostedDefaultProvider() : 'cursor-cli';
+}
+
+function hostedProviderForWorkspace(rawProvider: EngineProvider): EngineProvider {
+  if (isDemoWorkspaceActive() && rawProvider === 'local') return 'local';
+  return 'openai';
 }
 
 function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> {
@@ -57,7 +60,9 @@ function envDefaultForProvider(provider: EngineProvider): Partial<EngineConfig> 
 export function resolveWorkspaceEngineConfig(meta: ProjectMeta = getProjectMeta()): EngineConfig {
   const rawProvider = isEngineProvider(meta.engine_provider) ? meta.engine_provider : 'local';
   const provider: EngineProvider =
-    rawProvider === 'local' && !isDemoWorkspaceActive() ? defaultProviderForWorkspace() : rawProvider;
+    process.env.VERCEL === '1'
+      ? hostedProviderForWorkspace(rawProvider)
+      : rawProvider === 'local' && !isDemoWorkspaceActive() ? defaultProviderForWorkspace() : rawProvider;
   const envDefaults = envDefaultForProvider(provider);
 
   return {
