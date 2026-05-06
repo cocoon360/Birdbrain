@@ -74,23 +74,11 @@ export async function rebuildOntology(
       return completeLocalOntologyRun(runId, corpusSignature, meta);
     }
 
-    let packet: ReturnType<typeof buildCorpusPacket>;
-    let overview: OverviewPass;
-    let concepts: OntologyConceptRow[];
-    let lenses: StarterLensRow[];
-    try {
-      packet = buildCorpusPacket();
-      const shape = describeCorpusShape(packet, meta);
-      overview = await runOverviewPass(packet, meta, shape);
-      concepts = await runConceptPass(packet, meta, overview, shape);
-      lenses = await runLensPass(packet, meta, overview, concepts);
-    } catch (error) {
-      if (process.env.VERCEL === '1') {
-        console.warn('Hosted ontology build failed; falling back to local map.', error);
-        return completeLocalOntologyRun(runId, corpusSignature, meta);
-      }
-      throw error;
-    }
+    const packet = buildCorpusPacket();
+    const shape = describeCorpusShape(packet, meta);
+    const overview = await runOverviewPass(packet, meta, shape);
+    const concepts = await runConceptPass(packet, meta, overview, shape);
+    const lenses = await runLensPass(packet, meta, overview, concepts);
 
     replaceOntologyArtifacts({
       runId,

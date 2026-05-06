@@ -80,10 +80,16 @@ function engineErrorBody(err: EngineError): RebuildErrorBody {
   }
 
   if (err.provider === 'openai' || err.provider === 'anthropic') {
+    const hosted = process.env.VERCEL === '1';
     return {
       ...base,
       steps: [
-        'Open Engine settings and confirm your API key env var is set for this shell / app.',
+        hosted
+          ? 'Hosted web: open Engine settings and confirm the OpenAI key is configured for this browser session, or set OPENAI_API_KEY in Vercel for the preconfigured path.'
+          : 'Open Engine settings and confirm your API key env var is set for this shell / app.',
+        hosted
+          ? 'If the error mentions the model, set BIRDBRAIN_HOSTED_ENGINE_MODEL in Vercel to a model this OpenAI key can actually call.'
+          : 'If the error mentions the model, pick a model this API key can actually call.',
         'Use “Test connection” to verify the provider before rebuilding.',
       ],
     };

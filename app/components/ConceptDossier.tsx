@@ -189,12 +189,12 @@ export function ConceptDossier() {
     const tick = async () => {
       try {
         setQueueActivity('status');
-        const pendingRes = await fetch('/api/dossier/pending?mode=queued', { cache: 'no-store' });
+        const pendingRes = await fetch(workspaceApiPath('/api/dossier/pending', workspaceId, { mode: 'queued' }), { cache: 'no-store' });
         const pendingBody = (await pendingRes.json()) as { pending?: Array<unknown> };
         const hasPending = (pendingBody.pending?.length ?? 0) > 0;
         if (hasPending) {
           setQueueActivity('generating');
-          await fetch('/api/queue/process?mode=queued&limit=1', { method: 'POST' });
+          await fetch(workspaceApiPath('/api/queue/process', workspaceId, { mode: 'queued', limit: '1' }), { method: 'POST' });
         } else {
           setQueueActivity('idle');
         }
@@ -1085,6 +1085,13 @@ function buildDossierUrl(
   if (branchContext.rootSlug) params.set('root', branchContext.rootSlug);
   if (branchContext.branchId) params.set('branch', branchContext.branchId);
   return `/api/dossier/${slug}?${params.toString()}`;
+}
+
+function workspaceApiPath(path: string, workspaceId: string | null, params: Record<string, string> = {}) {
+  const search = new URLSearchParams(params);
+  if (workspaceId) search.set('ws', workspaceId);
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
 }
 
 function SourcesStrip({
