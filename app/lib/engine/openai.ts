@@ -16,6 +16,8 @@ interface ChatCompletionResponse {
   error?: { message?: string };
 }
 
+const TRANSIENT_STATUS_CODES = new Set([408, 409, 429, 500, 502, 503, 504]);
+
 export class OpenAIEngine implements Engine {
   readonly provider = 'openai' as const;
   readonly defaultModel: string;
@@ -51,17 +53,29 @@ export class OpenAIEngine implements Engine {
       requestBody.temperature = 0.2;
     }
 
-    let res: Response;
+    let res: Response | null = null;
+    let text = '';
+    let lastError: unknown = null;
     try {
-      res = await fetch(this.endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${key}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          res = await fetch(this.endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          });
+          text = await res.text();
+          if (res.ok || !TRANSIENT_STATUS_CODES.has(res.status) || attempt === 2) break;
+        } catch (err) {
+          lastError = err;
+          if ((err as Error).name === 'AbortError' || attempt === 2) throw err;
+        }
+        await delay(600 * (attempt + 1));
+      }
     } catch (err) {
       clearTimeout(timer);
       if ((err as Error).name === 'AbortError') {
@@ -72,10 +86,17 @@ export class OpenAIEngine implements Engine {
         'network',
         `OpenAI request failed: ${err instanceof Error ? err.message : String(err)}`
       );
+    } finally {
+      clearTimeout(timer);
     }
-    clearTimeout(timer);
+    if (!res) {
+      throw new EngineError(
+        this.provider,
+        'network',
+        `OpenAI request failed: ${lastError instanceof Error ? lastError.message : 'No response'}`
+      );
+    }
 
-    const text = await res.text();
     let body: ChatCompletionResponse | null = null;
     try {
       body = JSON.parse(text) as ChatCompletionResponse;
@@ -130,4 +151,8 @@ function hostedReasoningEffort() {
     'medium'
   ).trim().toLowerCase();
   return REASONING_EFFORTS.has(configured) ? configured : 'medium';
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
