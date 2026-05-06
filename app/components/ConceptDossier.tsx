@@ -333,6 +333,19 @@ export function ConceptDossier() {
           label: body.name,
           spawnSuggestion: true,
         });
+        setQueueActivity('generating');
+        void fetch(
+          workspaceApiPath('/api/queue/process', workspaceId, {
+            mode: 'queued',
+            limit: '1',
+            slug: body.slug,
+            from: conceptSlug,
+            root: body.slug,
+          }),
+          { method: 'POST' }
+        ).catch(() => {
+          /* polling loop will keep trying */
+        });
       } else {
         setLoadError({
           code: 'candidate-promotion-failed',

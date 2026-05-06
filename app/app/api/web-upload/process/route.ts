@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSupabase, WEB_UPLOAD_BUCKET } from '@/lib/supabase/server';
-import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
+import { safeUploadRelativePath, shouldPreserveUploadPath } from '@/lib/web-upload/filter';
 import { webUploadRoot } from '@/lib/web-upload/workspace';
 import { addWorkspace, cleanupExpiredWorkspaces } from '@/lib/workspaces/registry';
 import { withWorkspaceId } from '@/lib/workspaces/context';
@@ -143,7 +143,7 @@ function normalizeManifest(uploadId: string, files: NonNullable<ProcessBody['fil
     .filter((file): file is { relativePath: string; objectPath: string; size: number } =>
       Boolean(
         file.relativePath &&
-          shouldAcceptUploadPath(file.relativePath) &&
+          shouldPreserveUploadPath(file.relativePath) &&
           file.objectPath.startsWith(prefix) &&
           file.objectPath.endsWith(file.relativePath) &&
           Number.isFinite(file.size) &&
