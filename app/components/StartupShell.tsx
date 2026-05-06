@@ -48,6 +48,15 @@ interface StartupStatusPayload {
   }>;
 }
 
+interface StartupRebuildPayload {
+  ok?: boolean;
+  rebuilt?: boolean;
+  status?: StartupStatusPayload['status'];
+  error?: string;
+  hint?: string;
+  steps?: string[];
+}
+
 const MODE_COPY: Record<StartupMode, { title: string; description: string }> = {
   'automatic-cached': {
     title: 'Automatic cached',
@@ -345,14 +354,12 @@ export function StartupShell({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: activeStartupMode, force }),
     }));
-    const json = (await res.json()) as {
-      error?: string;
-      hint?: string;
-      steps?: string[];
-    };
-    const next = await refreshStatus();
+    const json = (await res.json()) as StartupRebuildPayload;
     if (!res.ok) {
       setRebuildFailed(true);
+      if (json.status && status) {
+        setStatus({ ...status, status: json.status });
+      }
       const parts = [json.error || 'Project map rebuild failed.'];
       if (json.hint?.trim()) parts.push(json.hint.trim());
       setMessage(parts.join(' '));
@@ -360,6 +367,19 @@ export function StartupShell({
       setBusy(false);
       return null;
     }
+    if (json.status && status) {
+      const next = { ...status, status: json.status };
+      setStatus(next);
+      if (!json.status.ready) {
+        setRebuildFailed(true);
+        setMessage(projectMapUnavailableMessage(json.status));
+        setBusy(false);
+        return null;
+      }
+      setBusy(false);
+      return next;
+    }
+    const next = await refreshStatus();
     setBusy(false);
     return next;
   }
@@ -809,6 +829,23 @@ function ChecklistRow({ label, ok, invert = false }: { label: string; ok: boolea
       </span>
     </div>
   );
+}
+
+function projectMapUnavailableMessage(status: StartupStatusPayload['status']) {
+  const state = status.running
+    ? 'still running'
+    : status.failed
+      ? 'failed'
+      : status.stale
+        ? 'stale'
+        : status.missing
+          ? 'missing'
+          : 'not ready';
+  const signatures =
+    status.current_corpus_signature || status.ontology_corpus_signature
+      ? ` Current corpus: ${status.current_corpus_signature || 'none'}; project map: ${status.ontology_corpus_signature || 'none'}.`
+      : '';
+  return `Project map rebuild finished, but the map is ${state}.${signatures}`;
 }
 
 function StartupInlineSpinner() {
