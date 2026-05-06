@@ -469,17 +469,40 @@ async function extractPdfBody(absPath: string): Promise<{ title: string; body: s
   const parser = new PDFParse({ data: fs.readFileSync(absPath) });
   try {
     const result = await parser.getText();
+    const title = titleFromFilename(absPath);
     return {
-      title: titleFromFilename(absPath),
-      body: result.text
-        .replace(/[ \t\r\f\v]+/g, ' ')
-        .replace(/\n[ \t]+/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim(),
+      title,
+      body: pdfTextToMarkdown(title, absPath, result.text),
     };
   } finally {
     await parser.destroy();
   }
+}
+
+function pdfTextToMarkdown(title: string, absPath: string, rawText: string): string {
+  const cleaned = rawText
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const sections = [
+    `# ${title}`,
+    `Source PDF: ${path.basename(absPath)}`,
+    '## Extracted Text',
+    cleaned || '(No readable text was extracted from this PDF.)',
+  ];
+  return sections.join('\n\n');
+}
+
+function pdfExtractionFailureMarkdown(title: string, absPath: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : 'Unknown PDF extraction error';
+  return [
+    `# ${title}`,
+    `Source PDF: ${path.basename(absPath)}`,
+    '## PDF Extraction Notice',
+    'Bird Brain could not extract readable text from this PDF during upload.',
+    `Extractor message: ${message}`,
+  ].join('\n\n');
 }
 
 function extractSvgBody(raw: string, absPath: string): { title: string; body: string } {
@@ -569,9 +592,18 @@ export async function parseIngestableFile(file: IngestableFile, docsRoot: string
       ];
     }
   } else if (file.kind === 'pdf') {
-    const { title: pdfTitle, body } = await extractPdfBody(file.path);
+    let pdfTitle = titleFromFilename(file.path);
+    let body: string;
+    try {
+      const extracted = await extractPdfBody(file.path);
+      pdfTitle = extracted.title;
+      body = extracted.body;
+    } catch (err) {
+      console.warn(`PDF extraction failed for ${file.path}:`, err);
+      body = pdfExtractionFailureMarkdown(pdfTitle, file.path, err);
+    }
     title = pdfTitle;
-    chunks = body ? chunkPlainText(body) : [];
+    chunks = chunkByHeadings(body);
     word_count = countWords(body);
     if (!chunks.length && word_count > 0) {
       chunks = [
