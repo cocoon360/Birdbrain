@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getBrowserSupabase } from '@/lib/supabase/client';
 import { WEB_UPLOAD_MAX_MB, WEB_UPLOAD_BUCKET } from '@/lib/web-upload/config';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
@@ -34,33 +34,11 @@ interface FilteredUploadFiles {
   accepted: SelectedUploadFile[];
   total: number;
   skipped: number;
-  acceptedPdfs: number;
 }
 
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const selectionTimer = useRef<number | null>(null);
-
-  function startSelectionWait(kind: 'folder' | 'files') {
-    if (busy) return;
-    if (selectionTimer.current != null) window.clearTimeout(selectionTimer.current);
-    setMessage(`Waiting for ${kind} selection...`);
-    selectionTimer.current = window.setTimeout(() => {
-      setMessage(
-        kind === 'folder'
-          ? 'Still waiting. If this is iPad/iPhone Safari, use “choose files” below instead of folder upload.'
-          : 'Still waiting for file selection. If nothing opened, try a different browser or reload the page.'
-      );
-    }, 8000);
-  }
-
-  function clearSelectionWait() {
-    if (selectionTimer.current != null) {
-      window.clearTimeout(selectionTimer.current);
-      selectionTimer.current = null;
-    }
-  }
 
   async function upload(selectedFiles: File[]) {
     if (selectedFiles.length === 0) {
@@ -76,13 +54,8 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     const files = filtered.accepted;
     if (files.length === 0) {
       setBusy(false);
-      const examples = selectedFiles
-        .slice(0, 4)
-        .map((file) => `${file.name || '(unnamed)'}${file.type ? ` · ${file.type}` : ''}`)
-        .join('; ');
       setMessage(
-        `Selected ${filtered.total} file${filtered.total === 1 ? '' : 's'}, but none looked readable to this browser. ` +
-          (examples ? `Examples: ${examples}` : 'No file names were reported.')
+        `Selected ${filtered.total} file${filtered.total === 1 ? '' : 's'}, but none were readable text/code files.`
       );
       return;
     }
@@ -95,9 +68,8 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     }
 
     const workspaceName = getFolderName(files);
-    const pdfBit = filtered.acceptedPdfs > 0 ? `, including ${filtered.acceptedPdfs} PDF${filtered.acceptedPdfs === 1 ? '' : 's'}` : '';
     setMessage(
-      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'}${pdfBit} (${formatBytes(totalBytes)}). ` +
+      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ` +
         `${filtered.skipped} skipped.`
     );
     try {
@@ -154,9 +126,10 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     webkitdirectory: '',
     directory: '',
     disabled: busy,
-    onClick: () => startSelectionWait('folder'),
+    onClick: () => {
+      if (!busy) setMessage('Waiting for folder selection...');
+    },
     onChange: (event) => {
-      clearSelectionWait();
       const selectedFiles = Array.from(event.currentTarget.files ?? []);
       event.target.value = '';
       void upload(selectedFiles);
@@ -194,15 +167,11 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
 }
 
 function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
-  const hasFolderPaths = files.some((file) => Boolean(file.webkitRelativePath));
-  const seen = new Map<string, number>();
   const accepted = files
     .map((file) => {
-      const browserRelativePath = file.webkitRelativePath || `Selected files/${file.name}`;
-      const relativePath = safeUploadRelativePath(
-        safeStorageRelativePath(browserRelativePath, !hasFolderPaths, seen, file.type, file.size)
-      );
-      if (!relativePath || !browserUploadPathLooksReadable(relativePath)) return null;
+      const browserRelativePath = file.webkitRelativePath || file.name;
+      const relativePath = safeUploadRelativePath(browserRelativePath);
+      if (!relativePath || !shouldAcceptUploadPath(relativePath)) return null;
       return { file, relativePath, size: file.size };
     })
     .filter((file): file is SelectedUploadFile => Boolean(file));
@@ -211,81 +180,13 @@ function getReadableFolderFiles(files: File[]): FilteredUploadFiles {
     accepted,
     total: files.length,
     skipped: files.length - accepted.length,
-    acceptedPdfs: accepted.filter((file) => file.relativePath.toLowerCase().endsWith('.pdf')).length,
   };
 }
 
 function getFolderName(files: SelectedUploadFile[]) {
   const firstPath = files[0]?.relativePath ?? '';
   const root = firstPath.split('/').filter(Boolean)[0];
-  return root === 'Selected files' ? 'Uploaded files' : root || 'Uploaded folder';
-}
-
-function safeStorageRelativePath(
-  input: string,
-  flatFileSelection: boolean,
-  seen: Map<string, number>,
-  mimeType: string,
-  size: number
-) {
-  const rawParts = input.replace(/\\/g, '/').split('/').filter(Boolean);
-  const parts = (flatFileSelection ? ['Selected files', rawParts[rawParts.length - 1] || 'file'] : rawParts)
-    .map(safeStoragePart)
-    .filter(Boolean);
-  const normalized = appendExtensionFromMime(parts.join('/'), mimeType, size);
-  const deduped = dedupeLastPathPart(normalized, seen);
-  return deduped;
-}
-
-function appendExtensionFromMime(relativePath: string, mimeType: string, size: number) {
-  const filename = relativePath.split('/').pop() || '';
-  if (/\.[a-z0-9]+$/i.test(filename)) {
-    return shouldAcceptUploadPath(relativePath) ? relativePath : `${relativePath}.txt`;
-  }
-  const ext = extensionForMimeType(mimeType) || (size > 0 ? '.txt' : '');
-  return ext ? `${relativePath}${ext}` : relativePath;
-}
-
-function browserUploadPathLooksReadable(relativePath: string) {
-  if (shouldAcceptUploadPath(relativePath)) return true;
-  return /\.txt$/i.test(relativePath) && safeUploadRelativePath(relativePath);
-}
-
-function extensionForMimeType(mimeType: string) {
-  const clean = mimeType.toLowerCase().trim();
-  if (clean === 'application/pdf') return '.pdf';
-  if (clean === 'application/json') return '.json';
-  if (clean === 'application/xml') return '.xml';
-  if (clean === 'text/plain') return '.txt';
-  if (clean === 'text/markdown') return '.md';
-  if (clean === 'text/html') return '.html';
-  if (clean.startsWith('text/')) return '.txt';
-  if (clean === 'image/svg+xml') return '.svg';
-  return '';
-}
-
-function safeStoragePart(part: string) {
-  return part
-    .normalize('NFKD')
-    .replace(/[^\w .()&'-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/^\.+|\.+$/g, '')
-    .trim()
-    .slice(0, 120) || 'file';
-}
-
-function dedupeLastPathPart(relativePath: string, seen: Map<string, number>) {
-  const count = seen.get(relativePath) ?? 0;
-  seen.set(relativePath, count + 1);
-  if (count === 0) return relativePath;
-  const parts = relativePath.split('/');
-  const filename = parts.pop() || 'file';
-  const dot = filename.lastIndexOf('.');
-  const nextName =
-    dot > 0
-      ? `${filename.slice(0, dot)}-${count + 1}${filename.slice(dot)}`
-      : `${filename}-${count + 1}`;
-  return [...parts, nextName].join('/');
+  return root || 'Uploaded folder';
 }
 
 async function uploadSignedFiles({

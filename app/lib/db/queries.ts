@@ -588,9 +588,6 @@ export interface CorpusStats {
   archive_docs: number;
   total_chunks: number;
   total_entities: number;
-  total_ontology_concepts: number;
-  total_pdf_docs: number;
-  total_pdf_chunks: number;
   last_ingested: number | null;
 }
 
@@ -1359,16 +1356,6 @@ export function getCorpusStats(): CorpusStats {
   const archive_docs = (db.prepare("SELECT COUNT(*) as n FROM documents WHERE status='archive'").get() as { n: number }).n;
   const total_chunks = (db.prepare('SELECT COUNT(*) as n FROM chunks').get() as { n: number }).n;
   const total_entities = (db.prepare('SELECT COUNT(*) as n FROM entities').get() as { n: number }).n;
-  const total_ontology_concepts = (db.prepare('SELECT COUNT(*) as n FROM ontology_concepts').get() as { n: number }).n;
-  const total_pdf_docs = (db.prepare("SELECT COUNT(*) as n FROM documents WHERE source_kind='pdf'").get() as { n: number }).n;
-  const total_pdf_chunks = (
-    db.prepare(
-      `SELECT COUNT(*) as n
-       FROM chunks c
-       JOIN documents d ON d.id = c.document_id
-       WHERE d.source_kind = 'pdf'`
-    ).get() as { n: number }
-  ).n;
   const last_run = db.prepare('SELECT MAX(ran_at) as t FROM ingestion_runs').get() as { t: number | null };
   return {
     total_docs,
@@ -1377,9 +1364,6 @@ export function getCorpusStats(): CorpusStats {
     archive_docs,
     total_chunks,
     total_entities,
-    total_ontology_concepts,
-    total_pdf_docs,
-    total_pdf_chunks,
     last_ingested: last_run.t,
   };
 }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES } from '@/lib/supabase/server';
-import { safeUploadRelativePath, shouldPreserveUploadPath } from '@/lib/web-upload/filter';
+import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
 import {
   cleanupExpiredWorkspaces,
   getWorkspaceUsageForSession,
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       size: Number(file.size || 0),
     }))
     .filter((file): file is { relativePath: string; size: number } =>
-      Boolean(file.relativePath && shouldPreserveUploadPath(file.relativePath) && Number.isFinite(file.size) && file.size > 0)
+      Boolean(file.relativePath && shouldAcceptUploadPath(file.relativePath) && Number.isFinite(file.size) && file.size > 0)
     );
 
   if (files.length === 0) {

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   claimPendingQueue,
-  getEntityBySlug,
   markQueueDone,
   markQueuePending,
   getQueueStats,
@@ -25,42 +24,6 @@ export async function POST(req: NextRequest) {
     const search = req.nextUrl.searchParams;
     const limit = Math.max(1, Math.min(3, Number(search.get('limit') ?? '1')));
     const profile = search.get('mode') === 'live' ? 'live' : 'queued';
-    const targetSlug = (search.get('slug') || '').trim();
-    const fromSlug = search.get('from');
-    const rootSlug = search.get('root');
-
-    if (targetSlug) {
-      const entity = getEntityBySlug(targetSlug);
-      if (!entity) {
-        return NextResponse.json(
-          { processed: 0, claimed: 0, queue: getQueueStats(profile), errors: [{ slug: targetSlug, message: 'Concept not found' }] },
-          { status: 404 }
-        );
-      }
-      try {
-        await synthesizeForSlug(targetSlug, {
-          profile,
-          fromSlug: fromSlug ?? null,
-          rootSlug: rootSlug ?? targetSlug,
-        });
-        markQueueDone(entity.id, profile);
-        return NextResponse.json({
-          processed: 1,
-          claimed: 1,
-          errors: [],
-          queue: getQueueStats(profile),
-        });
-      } catch (err) {
-        markQueuePending(entity.id, profile);
-        return NextResponse.json({
-          processed: 0,
-          claimed: 1,
-          errors: [{ slug: targetSlug, message: err instanceof Error ? err.message : 'Unknown queue processing error' }],
-          queue: getQueueStats(profile),
-        });
-      }
-    }
-
     const claimed = claimPendingQueue(limit, profile);
 
     if (!claimed.length) {

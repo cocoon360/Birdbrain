@@ -32,21 +32,12 @@ export function shouldAcceptUploadPath(filename: string) {
   const safeRelative = safeUploadRelativePath(filename);
   if (!safeRelative) return false;
 
-  if (!shouldPreserveUploadPath(safeRelative)) return false;
-
-  return ALLOWED_EXT.has(getExtension(safeRelative));
-}
-
-export function shouldPreserveUploadPath(filename: string) {
-  const safeRelative = safeUploadRelativePath(filename);
-  if (!safeRelative) return false;
-
   const parts = safeRelative.split('/').filter(Boolean);
   if (parts.some((part) => IGNORE_DIRS.has(part) || (part.startsWith('.') && part !== '.cursor'))) {
     return false;
   }
 
-  return true;
+  return ALLOWED_EXT.has(getExtension(safeRelative));
 }
 
 function getExtension(filename: string) {

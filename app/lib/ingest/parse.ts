@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import matter from 'gray-matter';
-import 'pdf-parse/worker';
 
 export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'pdf' | 'code';
 
@@ -464,45 +464,245 @@ function parseHtmlBody(raw: string, absPath: string): { title: string; body: str
   return { title, body: content };
 }
 
-async function extractPdfBody(absPath: string): Promise<{ title: string; body: string }> {
-  const { PDFParse } = await import('pdf-parse');
-  const parser = new PDFParse({ data: fs.readFileSync(absPath) });
-  try {
-    const result = await parser.getText();
-    const title = titleFromFilename(absPath);
+function extractPdfBody(absPath: string): { title: string; body: string } {
+  const title = titleFromFilename(absPath);
+  const rawBuffer = fs.readFileSync(absPath);
+  const raw = rawBuffer.toString('latin1');
+  const tagged = /\/StructTreeRoot\b|\/MarkInfo\s*<<[\s\S]*?\/Marked\s+true/i.test(raw);
+  const streamText = extractPdfTextSnippets(raw);
+
+  if (streamText.length === 0) {
     return {
       title,
-      body: pdfTextToMarkdown(title, absPath, result.text),
+      body: pdfUploadNoticeMarkdown(
+        title,
+        absPath,
+        rawBuffer.byteLength,
+        tagged,
+        'No readable text operators were found.'
+      ),
     };
-  } finally {
-    await parser.destroy();
   }
+
+  return {
+    title,
+    body: [
+      `# ${title}`,
+      `Source PDF: ${path.basename(absPath)}`,
+      tagged ? 'Tagged PDF: yes' : 'Tagged PDF: not detected',
+      '## Extracted Text',
+      streamText.join('\n\n'),
+    ].join('\n\n'),
+  };
 }
 
-function pdfTextToMarkdown(title: string, absPath: string, rawText: string): string {
-  const cleaned = rawText
-    .replace(/[ \t\r\f\v]+/g, ' ')
-    .replace(/\n[ \t]+/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  const sections = [
-    `# ${title}`,
-    `Source PDF: ${path.basename(absPath)}`,
-    '## Extracted Text',
-    cleaned || '(No readable text was extracted from this PDF.)',
+function extractPdfTextSnippets(raw: string): string[] {
+  const snippets = new Map<string, number>();
+  const seenStreams = new Set<string>();
+
+  collectPdfTextCandidates(raw).forEach((snippet) => rememberPdfSnippet(snippets, snippet));
+
+  const streamRe = /<<(.*?)>>\s*stream\r?\n([\s\S]*?)\r?\nendstream/gi;
+  for (const match of raw.matchAll(streamRe)) {
+    const dict = match[1] || '';
+    const payload = match[2] || '';
+    const streamKey = `${dict.length}:${payload.length}:${payload.slice(0, 40)}`;
+    if (seenStreams.has(streamKey)) continue;
+    seenStreams.add(streamKey);
+
+    const content = decodePdfStream(dict, payload);
+    if (!content) continue;
+    collectPdfTextCandidates(content).forEach((snippet) => rememberPdfSnippet(snippets, snippet));
+  }
+
+  return Array.from(snippets.keys()).slice(0, 200);
+}
+
+function decodePdfStream(dict: string, payload: string): string | null {
+  const bytes = Buffer.from(payload, 'latin1');
+  const filter = dict.toLowerCase();
+
+  if (filter.includes('/flatedecode')) {
+    const inflated = tryInflatePdfStream(bytes);
+    return inflated ? inflated.toString('latin1') : null;
+  }
+
+  if (filter.includes('/ascii85decode') || filter.includes('/lzwdecode') || filter.includes('/runlengthdecode')) {
+    return null;
+  }
+
+  return bytes.toString('latin1');
+}
+
+function tryInflatePdfStream(bytes: Buffer): Buffer | null {
+  const candidates = [
+    () => zlib.inflateSync(bytes),
+    () => zlib.inflateRawSync(bytes),
   ];
-  return sections.join('\n\n');
+  for (const attempt of candidates) {
+    try {
+      return attempt();
+    } catch {
+      // try next inflater
+    }
+  }
+  return null;
 }
 
-function pdfExtractionFailureMarkdown(title: string, absPath: string, error: unknown): string {
-  const message = error instanceof Error ? error.message : 'Unknown PDF extraction error';
+function collectPdfTextCandidates(content: string): string[] {
+  const snippets: string[] = [];
+  const patterns = [
+    /\((?:\\.|[^\\()])*\)\s*Tj\b/g,
+    /\[(?:[^\]]|\\\])*\]\s*TJ\b/g,
+    /\((?:\\.|[^\\()])*\)\s*'\b/g,
+    /\((?:\\.|[^\\()])*\)\s+\((?:\\.|[^\\()])*\)\s*"\b/g,
+    /<([0-9A-Fa-f\s]+)>\s*Tj\b/g,
+  ];
+
+  for (const pattern of patterns) {
+    for (const match of content.matchAll(pattern)) {
+      const token = match[0] || '';
+      if (token.includes('[')) {
+        snippets.push(...extractPdfArrayStrings(token));
+      } else {
+        const decoded = decodePdfToken(token);
+        if (decoded) snippets.push(decoded);
+      }
+    }
+  }
+
+  return snippets;
+}
+
+function extractPdfArrayStrings(token: string): string[] {
+  const results: string[] = [];
+  const stringRe = /\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]+)>/g;
+  for (const match of token.matchAll(stringRe)) {
+    const decoded = decodePdfToken(match[0] || '');
+    if (decoded) results.push(decoded);
+  }
+  return results;
+}
+
+function decodePdfToken(token: string): string {
+  const trimmed = token.trim();
+  if (trimmed.startsWith('(')) return decodePdfLiteralString(trimmed);
+  if (trimmed.startsWith('<')) return decodePdfHexString(trimmed);
+  return '';
+}
+
+function decodePdfLiteralString(token: string): string {
+  let result = '';
+  let depth = 0;
+  let started = false;
+
+  for (let i = 0; i < token.length; i++) {
+    const char = token[i];
+    if (!started) {
+      if (char === '(') {
+        started = true;
+        depth = 1;
+      }
+      continue;
+    }
+
+    if (char === '\\') {
+      const next = token[i + 1] || '';
+      if (/[0-7]/.test(next)) {
+        const octal = token.slice(i + 1).match(/^[0-7]{1,3}/)?.[0] || '';
+        if (octal) {
+          result += String.fromCharCode(parseInt(octal, 8));
+          i += octal.length;
+          continue;
+        }
+      }
+
+      const escapes: Record<string, string> = {
+        n: '\n',
+        r: '\r',
+        t: '\t',
+        b: '\b',
+        f: '\f',
+        '(': '(',
+        ')': ')',
+        '\\': '\\',
+      };
+      if (next === '\n' || next === '\r') {
+        i += next === '\r' && token[i + 2] === '\n' ? 2 : 1;
+        continue;
+      }
+      result += escapes[next] ?? next;
+      i += 1;
+      continue;
+    }
+
+    if (char === '(') {
+      depth += 1;
+      result += char;
+      continue;
+    }
+    if (char === ')') {
+      depth -= 1;
+      if (depth === 0) break;
+      result += char;
+      continue;
+    }
+
+    result += char;
+  }
+
+  return normalizePdfExtractedText(result);
+}
+
+function decodePdfHexString(token: string): string {
+  const hex = token.replace(/[<>\s]/g, '');
+  if (!hex) return '';
+  const evenHex = hex.length % 2 === 0 ? hex : `${hex}0`;
+  const bytes = Buffer.from(evenHex, 'hex');
+
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    let decoded = '';
+    for (let i = 2; i + 1 < bytes.length; i += 2) {
+      decoded += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+    }
+    return normalizePdfExtractedText(decoded);
+  }
+
+  return normalizePdfExtractedText(bytes.toString('latin1'));
+}
+
+function normalizePdfExtractedText(value: string): string {
+  return value
+    .replace(/\0/g, '')
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function rememberPdfSnippet(store: Map<string, number>, snippet: string) {
+  const normalized = normalizePdfExtractedText(snippet);
+  if (normalized.length < 3) return;
+  if (!/[A-Za-z0-9]{2}/.test(normalized)) return;
+  if (store.has(normalized)) {
+    store.set(normalized, (store.get(normalized) || 0) + 1);
+    return;
+  }
+  store.set(normalized, 1);
+}
+
+function pdfUploadNoticeMarkdown(title: string, absPath: string, sizeBytes: number, tagged: boolean, reason?: string) {
   return [
     `# ${title}`,
     `Source PDF: ${path.basename(absPath)}`,
-    '## PDF Extraction Notice',
-    'Bird Brain could not extract readable text from this PDF during upload.',
-    `Extractor message: ${message}`,
-  ].join('\n\n');
+    '## PDF Included',
+    tagged
+      ? 'Bird Brain detected a tagged/text PDF, but the lightweight extractor could not recover enough readable text.'
+      : 'Bird Brain kept this PDF in the uploaded corpus, but it does not look like a simple tagged/text PDF.',
+    'Use the accompanying Markdown/HTML export when available for reliable concept generation.',
+    reason ? `Reason: ${reason}` : '',
+    `File size: ${Math.max(1, Math.round(sizeBytes / 1024))} KB`,
+  ].filter(Boolean).join('\n\n');
 }
 
 function extractSvgBody(raw: string, absPath: string): { title: string; body: string } {
@@ -592,18 +792,9 @@ export async function parseIngestableFile(file: IngestableFile, docsRoot: string
       ];
     }
   } else if (file.kind === 'pdf') {
-    let pdfTitle = titleFromFilename(file.path);
-    let body: string;
-    try {
-      const extracted = await extractPdfBody(file.path);
-      pdfTitle = extracted.title;
-      body = extracted.body;
-    } catch (err) {
-      console.warn(`PDF extraction failed for ${file.path}:`, err);
-      body = pdfExtractionFailureMarkdown(pdfTitle, file.path, err);
-    }
+    const { title: pdfTitle, body } = extractPdfBody(file.path);
     title = pdfTitle;
-    chunks = chunkByHeadings(body);
+    chunks = body ? chunkByHeadings(body) : [];
     word_count = countWords(body);
     if (!chunks.length && word_count > 0) {
       chunks = [

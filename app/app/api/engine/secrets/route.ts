@@ -27,8 +27,17 @@ interface PutBody {
   value?: string | null;
 }
 
+function hostedEngineLockMessage(workspaceId: string) {
+  return workspaceId === 'demo_mode'
+    ? 'Everything is pre-configured for this web-based demo. Demo Mode is fixed here and AI is disabled.'
+    : 'Everything is pre-configured for this web-based demo. No need to change the engine or provide your own key.';
+}
+
 export async function PUT(req: NextRequest) {
   return withWorkspaceRoute(req, async (ctx) => {
+    if (process.env.VERCEL === '1') {
+      return NextResponse.json({ error: hostedEngineLockMessage(ctx.id) }, { status: 403 });
+    }
     let body: PutBody;
     try {
       body = (await req.json()) as PutBody;
@@ -68,6 +77,9 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   return withWorkspaceRoute(req, async (ctx) => {
+    if (process.env.VERCEL === '1') {
+      return NextResponse.json({ error: hostedEngineLockMessage(ctx.id) }, { status: 403 });
+    }
     const url = new URL(req.url);
     const envVar = url.searchParams.get('env_var');
     if (!envVar) {
@@ -94,7 +106,7 @@ export async function DELETE(req: NextRequest) {
 // POST check/status for a specific env var — single-lookup helper used by
 // the settings panel to show a green check when the key is reachable.
 export async function POST(req: NextRequest) {
-  return withWorkspaceRoute(req, async () => {
+  return withWorkspaceRoute(req, async (ctx) => {
     let body: { env_var?: string } = {};
     try {
       body = await req.json();
@@ -103,6 +115,12 @@ export async function POST(req: NextRequest) {
     }
     if (!body.env_var) {
       return NextResponse.json({ error: 'env_var is required' }, { status: 400 });
+    }
+    if (process.env.VERCEL === '1') {
+      return NextResponse.json(
+        { error: hostedEngineLockMessage(ctx.id) },
+        { status: 403 }
+      );
     }
     return NextResponse.json({ env_var: body.env_var, ...hasSecretSource(body.env_var) });
   });

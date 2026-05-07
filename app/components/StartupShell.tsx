@@ -14,10 +14,6 @@ type RunMode = 'local' | 'ai';
 interface CorpusStatsPayload {
   total_docs: number;
   total_chunks: number;
-  total_entities: number;
-  total_ontology_concepts: number;
-  total_pdf_docs: number;
-  total_pdf_chunks: number;
   last_ingested: number | null;
 }
 
@@ -40,7 +36,6 @@ interface StartupStatusPayload {
     project_name: string;
     docs_root: string;
     corpus_signature?: string;
-    guidance_notes?: string;
   };
   workspace?: {
     source_kind?: 'demo' | 'local' | 'web-upload';
@@ -117,7 +112,7 @@ export function StartupShell({
   const [savingRunMode, setSavingRunMode] = useState(false);
   const [engineOpen, setEngineOpen] = useState(false);
   const [isHostedWeb, setIsHostedWeb] = useState<boolean | null>(null);
-  const [projectContext, setProjectContext] = useState('');
+  const [hostedEngineMessage, setHostedEngineMessage] = useState('');
   const isDemoWorkspace = workspace.id === 'demo_mode';
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
   const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
@@ -175,7 +170,6 @@ export function StartupShell({
           return null;
         }
         setStatus(json as StartupStatusPayload);
-        setProjectContext(json.meta?.guidance_notes ?? '');
         return json as StartupStatusPayload;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -209,16 +203,18 @@ export function StartupShell({
     let cancelled = false;
     fetch(workspaceApiUrl('/api/engine'), workspaceApiInit({ cache: 'no-store' }))
       .then((r) => r.json())
-      .then((data: { provider?: string; hosted?: boolean }) => {
+      .then((data: { provider?: string; hosted?: boolean; lock_message?: string }) => {
         if (cancelled) return;
         setIsHostedWeb(Boolean(data.hosted));
         if (data.hosted) setMode('automatic-cached');
         setRunMode(data.provider === 'local' && isDemoWorkspace ? 'local' : 'ai');
+        setHostedEngineMessage(data.lock_message ?? '');
       })
       .catch(() => {
         if (!cancelled) {
           setIsHostedWeb(null);
           setRunMode(isDemoWorkspace ? 'local' : 'ai');
+          setHostedEngineMessage('');
         }
       });
     return () => {
@@ -246,6 +242,10 @@ export function StartupShell({
     if (!isDemoWorkspace) {
       setRunMode('ai');
       setMessage('Demo mode is only available in the bundled Demo Mode workspace.');
+      return;
+    }
+    if (isHostedWeb) {
+      setMessage(hostedEngineMessage || 'Everything is pre-configured for this web-based demo.');
       return;
     }
     const next: RunMode = 'local';
@@ -359,11 +359,7 @@ export function StartupShell({
     const res = await fetch(workspaceApiUrl('/api/startup/rebuild'), workspaceApiInit({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: activeStartupMode,
-        force,
-        guidance_notes: isHostedWeb ? projectContext.trim() : undefined,
-      }),
+      body: JSON.stringify({ mode: activeStartupMode, force }),
     }));
     const json = (await res.json()) as StartupRebuildPayload;
     if (!res.ok) {
@@ -501,67 +497,79 @@ export function StartupShell({
           begin again
         </h1>
         <p className="metro-lead" style={{ marginTop: space.md, maxWidth: 620 }}>
-          Build or reuse this workspace’s project map, choose how much AI to use, then enter the
-          panorama.
+          {isHostedWeb
+            ? 'Build or reuse this workspace’s project map, then enter the panorama.'
+            : 'Build or reuse this workspace’s project map, choose how much AI to use, then enter the panorama.'}
         </p>
-        <div style={{ marginTop: space.lg }}>
-          <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
-            run mode
+        {isHostedWeb ? (
+          <div className="metro-surface" style={{ marginTop: space.lg, padding: '12px 14px' }}>
+            <div className="metro-subtitle" style={{ marginBottom: 8, color: 'var(--accent)' }}>
+              engine
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>
+              {hostedEngineMessage || 'Everything is pre-configured for this web-based demo. No need to change anything.'}
+            </div>
           </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns:
-                runModeOptions.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
-              gap: space.sm,
-            }}
-          >
-            {runModeOptions.map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => (key === 'local' ? void saveLocalRunMode() : setEngineOpen(true))}
-                disabled={savingRunMode}
-                className="metro-surface"
-                style={{
-                  textAlign: 'left',
-                  padding: '10px 12px',
-                  cursor: savingRunMode ? 'wait' : 'pointer',
-                  borderColor:
-                    runMode === key
-                      ? 'var(--status-canon)'
-                      : key === 'ai'
-                        ? 'rgba(231, 76, 155, 0.55)'
-                        : 'var(--border)',
-                  background:
-                    key === 'ai' && runMode !== key
-                      ? 'rgba(231, 76, 155, 0.055)'
-                      : undefined,
-                  minHeight: 92,
-                }}
-              >
-                <div
+        ) : (
+          <div style={{ marginTop: space.lg }}>
+            <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
+              run mode
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns:
+                  runModeOptions.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+                gap: space.sm,
+              }}
+            >
+              {runModeOptions.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => (key === 'local' ? void saveLocalRunMode() : setEngineOpen(true))}
+                  disabled={savingRunMode}
+                  className="metro-surface"
                   style={{
-                    fontSize: 14,
-                    fontWeight: 600,
-                    color:
+                    textAlign: 'left',
+                    padding: '10px 12px',
+                    cursor: savingRunMode ? 'wait' : 'pointer',
+                    borderColor:
                       runMode === key
                         ? 'var(--status-canon)'
                         : key === 'ai'
-                          ? '#e74c9b'
-                          : 'var(--text)',
-                    marginBottom: 6,
+                          ? 'rgba(231, 76, 155, 0.55)'
+                          : 'var(--border)',
+                    background:
+                      key === 'ai' && runMode !== key
+                        ? 'rgba(231, 76, 155, 0.055)'
+                        : undefined,
+                    minHeight: 92,
                   }}
                 >
-                  {RUN_MODE_COPY[key].title}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.4 }}>
-                  {RUN_MODE_COPY[key].description}
-                </div>
-              </button>
-            ))}
+                  <div
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 600,
+                      color:
+                        runMode === key
+                          ? 'var(--status-canon)'
+                          : key === 'ai'
+                            ? '#e74c9b'
+                            : 'var(--text)',
+                      marginBottom: 6,
+                    }}
+                  >
+                    {RUN_MODE_COPY[key].title}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.4 }}>
+                    {RUN_MODE_COPY[key].description}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
         {showStartupModeChooser ? (
           <div style={{ marginTop: space.lg }}>
             <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
@@ -603,42 +611,6 @@ export function StartupShell({
             <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>
               The web demo reuses the latest project map when it can and rebuilds only when the
               uploaded folder is new, stale, or missing a map.
-            </div>
-            <label
-              style={{
-                display: 'block',
-                marginTop: 14,
-                fontSize: type.stamp,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                color: 'var(--text-muted)',
-                fontWeight: 700,
-              }}
-            >
-              project context · optional
-            </label>
-            <textarea
-              value={projectContext}
-              onChange={(event) => setProjectContext(event.target.value)}
-              placeholder="Example: This is a folder of market research notes. Prioritize commercial misinformation, campaign strategy, and evidence quality."
-              rows={5}
-              style={{
-                width: '100%',
-                marginTop: 8,
-                boxSizing: 'border-box',
-                resize: 'vertical',
-                background: '#090909',
-                color: 'var(--text)',
-                border: '1px solid var(--border)',
-                padding: '10px 12px',
-                fontFamily: 'inherit',
-                fontSize: 13,
-                lineHeight: 1.5,
-                outline: 'none',
-              }}
-            />
-            <div style={{ marginTop: 6, fontSize: 11, color: '#555', lineHeight: 1.4 }}>
-              This note is used when Bird Brain builds the project map and generated dossiers.
             </div>
           </div>
         )}
@@ -750,29 +722,6 @@ export function StartupShell({
             </>
           )}
         </div>
-
-        {status?.status && status.stats && (
-          <div className="metro-surface" style={{ padding: '14px 16px', marginBottom: space.md }}>
-            <div className="metro-subtitle" style={{ marginBottom: 10, color: 'var(--text-muted)' }}>
-              diagnostics
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-              <DiagnosticRow label="workspace" value={status.workspace?.source_kind ?? 'unknown'} />
-              <DiagnosticRow label="documents" value={`${status.stats.total_docs}`} />
-              <DiagnosticRow label="chunks" value={`${status.stats.total_chunks}`} />
-              <DiagnosticRow label="entities" value={`${status.stats.total_entities}`} />
-              <DiagnosticRow label="ontology concepts" value={`${status.stats.total_ontology_concepts}`} />
-              <DiagnosticRow label="pdf docs" value={`${status.stats.total_pdf_docs}`} />
-              <DiagnosticRow label="pdf chunks" value={`${status.stats.total_pdf_chunks}`} />
-              <DiagnosticRow label="map state" value={diagnosticMapState(status.status)} />
-            </div>
-            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 11, color: '#555', lineHeight: 1.45 }}>
-              Corpus signature: {status.status.current_corpus_signature || 'none'}
-              <br />
-              Project-map signature: {status.status.ontology_corpus_signature || 'none'}
-            </div>
-          </div>
-        )}
 
         <div style={{ display: 'flex', gap: 10, marginTop: 'auto', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
@@ -899,24 +848,6 @@ function ChecklistRow({ label, ok, invert = false }: { label: string; ok: boolea
       </span>
     </div>
   );
-}
-
-function DiagnosticRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
-      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-      <span style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-    </div>
-  );
-}
-
-function diagnosticMapState(status: StartupStatusPayload['status']) {
-  if (status.running) return 'running';
-  if (status.ready) return 'ready';
-  if (status.failed) return 'failed';
-  if (status.stale) return 'stale';
-  if (status.missing) return 'missing';
-  return 'not ready';
 }
 
 function projectMapUnavailableMessage(status: StartupStatusPayload['status']) {

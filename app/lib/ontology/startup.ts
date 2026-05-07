@@ -77,8 +77,7 @@ export async function rebuildOntology(
     const packet = buildCorpusPacket();
     const shape = describeCorpusShape(packet, meta);
     const overview = await runOverviewPass(packet, meta, shape);
-    const generatedConcepts = await runConceptPass(packet, meta, overview, shape);
-    const concepts = ensureConceptFloor(generatedConcepts, shape);
+    const concepts = await runConceptPass(packet, meta, overview, shape);
     const lenses = await runLensPass(packet, meta, overview, concepts);
 
     replaceOntologyArtifacts({
@@ -260,26 +259,6 @@ function deriveLocalConceptsFromCorpus(): Array<{ slug: string; name: string; ty
         summary: `${candidate.name} is a locally derived topic from ${examples.join(', ')}.`,
       };
     });
-}
-
-function ensureConceptFloor(concepts: OntologyConceptRow[], shape: CorpusShape): OntologyConceptRow[] {
-  const { min } = conceptQuotaForShape(shape);
-  if (concepts.length >= min) return concepts;
-
-  const seen = new Set(concepts.map((concept) => concept.slug));
-  const local = deriveLocalConceptsFromCorpus()
-    .filter((concept) => !seen.has(concept.slug))
-    .slice(0, Math.max(0, min - concepts.length))
-    .map((concept) => ({
-      slug: concept.slug,
-      name: concept.name,
-      type: normalizeConceptType(concept.type),
-      aliases: [concept.name],
-      summary: concept.summary,
-      rationale: 'Added as a deterministic fallback from filenames, headings, and repeated phrases so the project map is never empty.',
-    }));
-
-  return [...concepts, ...local];
 }
 
 function cleanLocalConceptName(value: string): string | null {
@@ -714,6 +693,7 @@ async function runConceptPass(
     if (retry.length > concepts.length) concepts = retry;
   }
 
+  if (!concepts.length) throw new Error('Ontology concept pass produced no valid concepts.');
   return concepts;
 }
 

@@ -14,6 +14,8 @@ interface EngineConfig {
   api_key_env: string;
   default_model: string;
   hosted?: boolean;
+  locked?: boolean;
+  lock_message?: string;
   allowed_providers?: Provider[];
 }
 
@@ -122,6 +124,8 @@ export function EngineSettingsDrawer({
 
   useEffect(() => {
     if (!open) return;
+    if (loading) return;
+    if (config?.hosted) return;
     if (provider !== 'cursor-cli') return;
     if (cliAllModels.length > 0) return;
     setCliModelsLoading(true);
@@ -145,7 +149,7 @@ export function EngineSettingsDrawer({
       )
       .catch((e: unknown) => setCliModelsError(e instanceof Error ? e.message : String(e)))
       .finally(() => setCliModelsLoading(false));
-  }, [open, provider, cliAllModels.length]);
+  }, [open, provider, cliAllModels.length, config?.hosted, loading]);
 
   useEffect(() => {
     if (!open) return;
@@ -169,6 +173,8 @@ export function EngineSettingsDrawer({
 
   useEffect(() => {
     if (!open) return;
+    if (loading) return;
+    if (config?.hosted) return;
     const envVar = apiKeyEnv || defaultKeyEnvFor(provider);
     if (!envVar) {
       setSecretStatus(null);
@@ -183,7 +189,7 @@ export function EngineSettingsDrawer({
       .then((data: SecretStatus) => setSecretStatus(data))
       .catch(() => setSecretStatus(null));
     setSecretValue('');
-  }, [open, provider, apiKeyEnv]);
+  }, [open, provider, apiKeyEnv, config?.hosted, loading]);
 
   async function saveSecret() {
     const envVar = apiKeyEnv || defaultKeyEnvFor(provider);
@@ -288,6 +294,12 @@ export function EngineSettingsDrawer({
   if (!open) return null;
 
   const copy = PROVIDER_COPY[provider];
+  const hostedLocked = Boolean(config?.hosted && config?.locked);
+  const hostedLockMessage =
+    config?.lock_message ||
+    (isDemoWorkspace
+      ? 'Everything is pre-configured for this web-based demo. Demo Mode is fixed here and AI is disabled.'
+      : 'Everything is pre-configured for this web-based demo. No need to change the engine or provide your own key.');
   const dirty = Boolean(
     config &&
       (provider !== config.provider ||
@@ -361,6 +373,21 @@ export function EngineSettingsDrawer({
 
         {loading ? (
           <div style={{ color: 'var(--text-muted)', fontSize: type.body }}>loading…</div>
+        ) : hostedLocked ? (
+          <div
+            className="metro-surface"
+            style={{ padding: '14px 16px', color: 'var(--text-dim)', lineHeight: 1.55 }}
+          >
+            <div className="metro-subtitle" style={{ marginBottom: 8, color: 'var(--accent)' }}>
+              pre-configured
+            </div>
+            <div style={{ fontSize: type.body, marginBottom: 10 }}>
+              {hostedLockMessage}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              active engine · {config?.provider === 'local' ? 'demo mode' : `${config?.provider} · ${config?.model || config?.default_model}`}
+            </div>
+          </div>
         ) : (
           <>
             <div style={{ marginBottom: space.md }}>

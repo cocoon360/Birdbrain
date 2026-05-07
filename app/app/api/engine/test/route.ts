@@ -47,6 +47,12 @@ function isHostedWeb() {
   return process.env.VERCEL === '1';
 }
 
+function hostedEngineLockMessage(workspaceId: string) {
+  return workspaceId === 'demo_mode'
+    ? 'Everything is pre-configured for this web-based demo. Demo Mode is fixed here and AI is disabled.'
+    : 'Everything is pre-configured for this web-based demo. No need to change the engine or provide your own key.';
+}
+
 function providerAllowedForHostedDemo(provider: EngineProvider, workspaceId: string) {
   if (!isHostedWeb()) return true;
   return provider === 'openai' || (workspaceId === 'demo_mode' && provider === 'local');
@@ -54,6 +60,15 @@ function providerAllowedForHostedDemo(provider: EngineProvider, workspaceId: str
 
 export async function POST(req: NextRequest) {
   return withWorkspaceRoute(req, async (ctx) => {
+    if (isHostedWeb()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: hostedEngineLockMessage(ctx.id),
+        },
+        { status: 403 }
+      );
+    }
     let body: TestBody = {};
     try {
       body = (await req.json()) as TestBody;

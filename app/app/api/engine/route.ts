@@ -17,13 +17,19 @@ function isHostedWeb() {
   return process.env.VERCEL === '1';
 }
 
+function hostedEngineLockMessage(workspaceId: string) {
+  return workspaceId === 'demo_mode'
+    ? 'Everything is pre-configured for this web-based demo. Demo Mode is fixed here and AI is disabled.'
+    : 'Everything is pre-configured for this web-based demo. No need to change the engine or provide your own key.';
+}
+
 function allowedProvidersForWorkspace(workspaceId: string): EngineProvider[] {
   if (!isHostedWeb()) {
     return workspaceId === 'demo_mode'
       ? ['local', 'cursor-cli', 'openai', 'anthropic', 'ollama']
       : ['cursor-cli', 'openai', 'anthropic', 'ollama'];
   }
-  return workspaceId === 'demo_mode' ? ['local', 'openai'] : ['openai'];
+  return workspaceId === 'demo_mode' ? ['local'] : ['openai'];
 }
 
 export async function GET(req: Request) {
@@ -49,6 +55,8 @@ export async function GET(req: Request) {
       api_key_env: meta.engine_api_key_env,
       default_model: effectiveEngine.defaultModel,
       hosted: isHostedWeb(),
+      locked: isHostedWeb(),
+      lock_message: hostedEngineLockMessage(ctx.id),
       allowed_providers: allowedProvidersForWorkspace(ctx.id),
     });
   });
@@ -70,6 +78,9 @@ function cleanProviderModel(provider: EngineProvider, model: string | undefined)
 
 export async function PUT(req: NextRequest) {
   return withWorkspaceRoute(req, async (ctx) => {
+    if (isHostedWeb()) {
+      return NextResponse.json({ error: hostedEngineLockMessage(ctx.id) }, { status: 403 });
+    }
     let body: PutBody;
     try {
       body = (await req.json()) as PutBody;
@@ -103,6 +114,8 @@ export async function PUT(req: NextRequest) {
       api_key_env: next.apiKeyEnvVar ?? '',
       default_model: engine.defaultModel,
       hosted: isHostedWeb(),
+      locked: isHostedWeb(),
+      lock_message: hostedEngineLockMessage(ctx.id),
       allowed_providers: allowedProviders,
     });
   });

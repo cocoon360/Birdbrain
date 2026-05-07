@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Panorama, type PanoramaPanel } from '@/components/Panorama';
 import { DossierProvider } from '@/components/DossierContext';
 import { ConceptDossier } from '@/components/ConceptDossier';
@@ -22,7 +22,8 @@ const PANELS: PanoramaPanel[] = [
 
 export function WorkspaceShell({ workspace }: { workspace: WorkspaceShape }) {
   const router = useRouter();
-  const [entered, setEntered] = useState(false);
+  const searchParams = useSearchParams();
+  const [entered, setEntered] = useState(searchParams.get('resume') === '1');
 
   return (
     <WorkspaceProvider workspace={workspace}>
