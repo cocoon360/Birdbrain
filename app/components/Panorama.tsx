@@ -36,6 +36,7 @@ export function Panorama({
   const [active, setActive] = useState<string>(initial ?? panels[0]?.id ?? '');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [engineSummary, setEngineSummary] = useState<{ provider: string; model: string } | null>(null);
+  const [hostedWeb, setHostedWeb] = useState(false);
   const [wheelScroll, setWheelScroll] = useState<boolean>(true);
 
   // Load wheel-scroll preference from localStorage on mount (client-only) so
@@ -55,9 +56,10 @@ export function Panorama({
     let cancelled = false;
     fetch('/api/engine', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((data: { provider: string; model: string; default_model: string }) => {
+      .then((data: { provider: string; model: string; default_model: string; hosted?: boolean }) => {
         if (cancelled) return;
         setEngineSummary({ provider: data.provider, model: data.model || data.default_model });
+        setHostedWeb(Boolean(data.hosted));
       })
       .catch(() => {
         /* ignore */
@@ -261,14 +263,16 @@ export function Panorama({
             <span style={{ fontSize: 14, lineHeight: 1 }}>{wheelScroll ? '↔' : '·'}</span>
             wheel
           </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            title={engineSummary ? `${engineSummary.provider} · ${engineSummary.model}` : 'Engine settings'}
-            style={chromeButtonStyle({})}
-          >
-            <span style={{ color: 'var(--accent)' }}>engine</span>
-          </button>
+          {!hostedWeb && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title={engineSummary ? `${engineSummary.provider} · ${engineSummary.model}` : 'Engine settings'}
+              style={chromeButtonStyle({})}
+            >
+              <span style={{ color: 'var(--accent)' }}>engine</span>
+            </button>
+          )}
           {onSwitchWorkspace && (
             <button
               type="button"
@@ -325,13 +329,15 @@ export function Panorama({
         ))}
         <div style={{ flex: '0 0 40px' }} />
       </div>
-      <EngineSettingsDrawer
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSaved={(next) =>
-          setEngineSummary({ provider: next.provider, model: next.model || next.default_model })
-        }
-      />
+      {!hostedWeb && (
+        <EngineSettingsDrawer
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={(next) =>
+            setEngineSummary({ provider: next.provider, model: next.model || next.default_model })
+          }
+        />
+      )}
     </div>
   );
 }

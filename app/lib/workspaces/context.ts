@@ -62,6 +62,18 @@ export function resolveWorkspaceContext(req: Request): WorkspaceContext | null {
     if (record) return toContext(record);
   }
 
+  // For API calls that arrive before the client fetch patch adds `ws`,
+  // recover workspace identity from the referring workspace page URL.
+  // This avoids cross-workspace bleed while still keeping API routes usable.
+  if (url.pathname.startsWith('/api/')) {
+    const refererId = workspaceIdFromReferer(req.headers.get('referer'));
+    if (refererId) {
+      const record = getWorkspaceForSession(refererId, sessionId);
+      if (record) return toContext(record);
+    }
+    return null;
+  }
+
   const all = listWorkspacesForSession(sessionId);
   if (all.length === 0) return null;
 
@@ -73,6 +85,18 @@ export function resolveWorkspaceContext(req: Request): WorkspaceContext | null {
     (a, b) => (b.last_opened_at ?? b.created_at) - (a.last_opened_at ?? a.created_at)
   );
   return toContext(sorted[0]);
+}
+
+function workspaceIdFromReferer(referer: string | null): string | null {
+  if (!referer) return null;
+  try {
+    const url = new URL(referer);
+    const match = url.pathname.match(/^\/w\/([^/]+)/);
+    if (!match?.[1]) return null;
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 }
 
 function toContext(record: {
