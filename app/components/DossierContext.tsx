@@ -201,7 +201,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     const store = loadBranches(workspaceId);
     setBranchStore(store);
     setDocId(null);
-    setConceptSlug(conceptSlugToRestoreFromStore(store));
+    setConceptSlug(null);
     if (store.branches.length > 0) {
       setBranchStoreReady(true);
       return;
@@ -215,7 +215,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
         const seeded = coerceBranchStore(data);
         if (seeded) {
           setBranchStore(seeded);
-          setConceptSlug(conceptSlugToRestoreFromStore(seeded));
+          setConceptSlug(null);
           saveBranches(seeded, workspaceId);
         }
       })

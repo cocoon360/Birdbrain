@@ -36,6 +36,8 @@ interface FilteredUploadFiles {
   skipped: number;
 }
 
+const FOLDER_POPUP_MAX_MB = 100;
+
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -49,6 +51,17 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     setBusy(true);
     setMessage(`Selected ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'}. Filtering readable files...`);
     await waitForPaint();
+
+    const selectedTotalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+    if (selectedTotalBytes > FOLDER_POPUP_MAX_MB * 1024 * 1024) {
+      const warning =
+        `This folder is too large for the web demo upload right now (${formatBytes(selectedTotalBytes)} selected). ` +
+        `Please choose a folder under ${FOLDER_POPUP_MAX_MB} MB.`;
+      window.alert(warning);
+      setBusy(false);
+      setMessage(warning);
+      return;
+    }
 
     const filtered = getReadableFolderFiles(selectedFiles);
     const files = filtered.accepted;
@@ -146,10 +159,22 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         Choose a project folder. Bird Brain uploads readable notes, docs, and source files while
         skipping media, binaries, dependencies, and build folders.
       </p>
-      <label style={{ ...uploadButtonStyle(busy), display: 'inline-block' }}>
-        {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
-        <input {...folderInputProps} />
-      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <label style={{ ...uploadButtonStyle(busy), display: 'inline-block' }}>
+          {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
+          <input {...folderInputProps} />
+        </label>
+        <span
+          style={{
+            color: '#e74c9b',
+            fontSize: 12,
+            fontStyle: 'italic',
+            lineHeight: 1.35,
+          }}
+        >
+          pdf ingestion is in the works - thanks for your patience with read quality right now.
+        </span>
+      </div>
       {message && (
         <div
           style={{
