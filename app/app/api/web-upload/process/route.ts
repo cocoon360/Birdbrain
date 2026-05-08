@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSupabase, WEB_UPLOAD_BUCKET } from '@/lib/supabase/server';
+import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES, WEB_UPLOAD_MAX_FILE_BYTES } from '@/lib/supabase/server';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
 import { webUploadRoot } from '@/lib/web-upload/workspace';
 import { addWorkspace, cleanupExpiredWorkspaces } from '@/lib/workspaces/registry';
@@ -39,8 +39,9 @@ interface MaterializeStats {
   outputDir: string;
 }
 
-const DEFAULT_MAX_ACCEPTED_BYTES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_TEXT_MAX_BYTES || 25 * 1024 * 1024);
-const DEFAULT_MAX_FILES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_FILE_MAX || 1000);
+const DEFAULT_MAX_ACCEPTED_BYTES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_TEXT_MAX_BYTES || WEB_UPLOAD_MAX_BYTES);
+const DEFAULT_MAX_FILES = Number(process.env.BIRDBRAIN_WEB_ACCEPTED_FILE_MAX || 400);
+const DOWNLOAD_CONCURRENCY = Number(process.env.BIRDBRAIN_WEB_DOWNLOAD_CONCURRENCY || 6);
 const WEB_WORKSPACE_TTL_SECONDS = Number(process.env.BIRDBRAIN_WEB_WORKSPACE_TTL_SECONDS || 60 * 60 * 24);
 
 export async function POST(req: NextRequest) {
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest) {
       retainedBytes: materialized.bytes,
     });
     const stats = await withWorkspaceId(workspace.id, async () => {
-      const result = await runIngestion(materialized.outputDir, { includeCode: true });
+      const result = await runIngestion(materialized.outputDir, { includeCode: false });
       return result;
     });
 
@@ -147,7 +148,8 @@ function normalizeManifest(uploadId: string, files: NonNullable<ProcessBody['fil
           file.objectPath.startsWith(prefix) &&
           file.objectPath.endsWith(file.relativePath) &&
           Number.isFinite(file.size) &&
-          file.size > 0
+          file.size > 0 &&
+          file.size <= WEB_UPLOAD_MAX_FILE_BYTES
       )
     );
 }
@@ -170,6 +172,13 @@ async function materializeUploadedFiles(
   const stats: MaterializeStats = { accepted: 0, skipped: 0, bytes: 0, outputDir: root };
   const folderPrefix = commonFolderPrefix(files.map((file) => file.relativePath));
 
+  const planned: Array<{
+    relativePath: string;
+    objectPath: string;
+    size: number;
+    dest: string;
+  }> = [];
+
   for (const file of files) {
     if (stats.accepted >= DEFAULT_MAX_FILES || stats.bytes + file.size > DEFAULT_MAX_ACCEPTED_BYTES) {
       stats.skipped++;
@@ -188,21 +197,40 @@ async function materializeUploadedFiles(
       continue;
     }
 
-    const { data, error } = await supabase.storage.from(bucket).download(file.objectPath);
-    if (error || !data) {
-      throw new Error(error?.message || `Could not download ${file.relativePath}.`);
-    }
-
-    const bytes = Buffer.from(await data.arrayBuffer());
-    if (stats.bytes + bytes.byteLength > DEFAULT_MAX_ACCEPTED_BYTES) {
-      stats.skipped++;
-      continue;
-    }
-
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, bytes, { flag: 'wx' });
+    planned.push({ ...file, dest });
     stats.accepted++;
-    stats.bytes += bytes.byteLength;
+    stats.bytes += file.size;
+  }
+
+  let next = 0;
+  const workers = Math.max(1, Math.min(DOWNLOAD_CONCURRENCY, planned.length));
+  const failedPaths = new Set<string>();
+
+  async function worker() {
+    while (true) {
+      const idx = next++;
+      if (idx >= planned.length) return;
+      const item = planned[idx];
+      const { data, error } = await supabase.storage.from(bucket).download(item.objectPath);
+      if (error || !data) {
+        failedPaths.add(item.relativePath);
+        continue;
+      }
+      const bytes = Buffer.from(await data.arrayBuffer());
+      fs.mkdirSync(path.dirname(item.dest), { recursive: true });
+      fs.writeFileSync(item.dest, bytes);
+    }
+  }
+
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+
+  if (failedPaths.size > 0) {
+    stats.accepted -= failedPaths.size;
+    for (const failedPath of failedPaths) {
+      const failed = planned.find((item) => item.relativePath === failedPath);
+      if (failed) stats.bytes -= failed.size;
+    }
+    stats.skipped += failedPaths.size;
   }
 
   return stats;

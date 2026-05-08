@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES } from '@/lib/supabase/server';
+import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES, WEB_UPLOAD_MAX_FILE_BYTES } from '@/lib/supabase/server';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
 import {
   cleanupExpiredWorkspaces,
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     return res;
   }
 
-  const files = (body.files || [])
+  const rawFiles = (body.files || [])
     .map((file) => ({
       relativePath: safeUploadRelativePath((file.relativePath || '').trim()),
       size: Number(file.size || 0),
@@ -49,8 +49,16 @@ export async function POST(req: NextRequest) {
       Boolean(file.relativePath && shouldAcceptUploadPath(file.relativePath) && Number.isFinite(file.size) && file.size > 0)
     );
 
+  const oversizedCount = rawFiles.filter((file) => file.size > WEB_UPLOAD_MAX_FILE_BYTES).length;
+  const files = rawFiles.filter((file) => file.size <= WEB_UPLOAD_MAX_FILE_BYTES);
+
   if (files.length === 0) {
-    const res = NextResponse.json({ error: 'Choose a folder with readable text or code files.' }, { status: 400 });
+    const perFileMb = Math.floor(WEB_UPLOAD_MAX_FILE_BYTES / 1024 / 1024);
+    const message =
+      oversizedCount > 0
+        ? `All readable files exceeded the per-file limit of ${perFileMb} MB.`
+        : 'Choose a folder with readable text or code files.';
+    const res = NextResponse.json({ error: message }, { status: 400 });
     setWorkspaceSessionCookie(res, sessionId);
     return res;
   }
@@ -109,6 +117,8 @@ export async function POST(req: NextRequest) {
       workspaceName,
       files: signedFiles,
       maxBytes: WEB_UPLOAD_MAX_BYTES,
+      maxFileBytes: WEB_UPLOAD_MAX_FILE_BYTES,
+      skippedOversizedFiles: oversizedCount,
     });
     setWorkspaceSessionCookie(res, sessionId);
     return res;

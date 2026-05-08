@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBrowserSupabase } from '@/lib/supabase/client';
-import { WEB_UPLOAD_MAX_MB, WEB_UPLOAD_BUCKET } from '@/lib/web-upload/config';
+import { WEB_UPLOAD_MAX_MB, WEB_UPLOAD_MAX_FILE_MB, WEB_UPLOAD_BUCKET } from '@/lib/web-upload/config';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
 
 interface UploadSessionResponse {
@@ -10,6 +10,8 @@ interface UploadSessionResponse {
   bucket: string;
   workspaceName: string;
   maxBytes: number;
+  maxFileBytes?: number;
+  skippedOversizedFiles?: number;
   files: Array<{
     relativePath: string;
     objectPath: string;
@@ -36,13 +38,28 @@ interface FilteredUploadFiles {
   skipped: number;
 }
 
-const FOLDER_POPUP_MAX_MB = 100;
+const FOLDER_POPUP_MAX_MB = WEB_UPLOAD_MAX_MB;
 
 export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspaceId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const folderWaitTimerRef = useRef<number | null>(null);
+
+  function clearFolderWaitTimer() {
+    if (folderWaitTimerRef.current !== null) {
+      window.clearTimeout(folderWaitTimerRef.current);
+      folderWaitTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      clearFolderWaitTimer();
+    };
+  }, []);
 
   async function upload(selectedFiles: File[]) {
+    clearFolderWaitTimer();
     if (selectedFiles.length === 0) {
       setMessage('No files were selected. If your browser blocks folder upload, try Chrome or Edge.');
       return;
@@ -57,18 +74,22 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       const warning =
         `This folder is too large for the web demo upload right now (${formatBytes(selectedTotalBytes)} selected). ` +
         `Please choose a folder under ${FOLDER_POPUP_MAX_MB} MB.`;
-      window.alert(warning);
       setBusy(false);
       setMessage(warning);
       return;
     }
 
+    const oversizedFiles = selectedFiles.filter((file) => file.size > WEB_UPLOAD_MAX_FILE_MB * 1024 * 1024);
+    const oversizedSet = new Set(oversizedFiles);
+
     const filtered = getReadableFolderFiles(selectedFiles);
-    const files = filtered.accepted;
+    const files = filtered.accepted.filter((item) => !oversizedSet.has(item.file));
     if (files.length === 0) {
       setBusy(false);
       setMessage(
-        `Selected ${filtered.total} file${filtered.total === 1 ? '' : 's'}, but none were readable text/code files.`
+        oversizedFiles.length > 0
+          ? `All readable files exceeded the per-file limit (${WEB_UPLOAD_MAX_FILE_MB} MB).`
+          : `Selected ${filtered.total} file${filtered.total === 1 ? '' : 's'}, but none were readable text/code files.`
       );
       return;
     }
@@ -83,7 +104,7 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     const workspaceName = getFolderName(files);
     setMessage(
       `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ` +
-        `${filtered.skipped} skipped.`
+        `${filtered.skipped + oversizedFiles.length} skipped.`
     );
     try {
       const sessionRes = await fetch('/api/web-upload/session', {
@@ -97,6 +118,12 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       const session = (await sessionRes.json()) as UploadSessionResponse;
       if (!sessionRes.ok) throw new Error(session.error || 'Could not create upload session.');
 
+      if (session.skippedOversizedFiles && session.skippedOversizedFiles > 0) {
+        setMessage(
+          `Skipping ${session.skippedOversizedFiles} oversized file${session.skippedOversizedFiles === 1 ? '' : 's'} ` +
+            `(max ${Math.floor((session.maxFileBytes ?? WEB_UPLOAD_MAX_FILE_MB * 1024 * 1024) / 1024 / 1024)} MB each).`
+        );
+      }
       setMessage(`Uploading ${session.files.length} file${session.files.length === 1 ? '' : 's'}...`);
       await uploadSignedFiles({
         bucket: session.bucket || WEB_UPLOAD_BUCKET,
@@ -140,9 +167,19 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     directory: '',
     disabled: busy,
     onClick: () => {
-      if (!busy) setMessage('Waiting for folder selection...');
+      if (!busy) {
+        clearFolderWaitTimer();
+        setMessage('Waiting for folder selection...');
+        folderWaitTimerRef.current = window.setTimeout(() => {
+          setMessage(
+            'Folder picker did not return any files yet. If nothing appears, tap choose folder again.'
+          );
+          folderWaitTimerRef.current = null;
+        }, 15000);
+      }
     },
     onChange: (event) => {
+      clearFolderWaitTimer();
       const selectedFiles = Array.from(event.currentTarget.files ?? []);
       event.target.value = '';
       void upload(selectedFiles);
@@ -157,7 +194,7 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       </div>
       <p style={{ margin: '8px 0 12px', color: 'var(--text-dim)', fontSize: 12, lineHeight: 1.45 }}>
         Choose a project folder. Bird Brain uploads readable notes, docs, and source files while
-        skipping media, binaries, dependencies, and build folders.
+        skipping media, binaries, dependencies, and build folders. Per-file limit: {WEB_UPLOAD_MAX_FILE_MB} MB.
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <label style={{ ...uploadButtonStyle(busy), display: 'inline-block' }}>
