@@ -37,6 +37,7 @@ const ZERO_BY_KIND: Record<SourceKind, number> = {
   svg: 0,
   html: 0,
   pdf: 0,
+  docx: 0,
   code: 0,
 };
 

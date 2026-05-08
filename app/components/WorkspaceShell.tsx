@@ -24,11 +24,11 @@ export function WorkspaceShell({ workspace }: { workspace: WorkspaceShape }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const resumeRequested = searchParams.get('resume') === '1';
-  const [entered, setEntered] = useState(resumeRequested);
+  const [entered, setEntered] = useState(false);
 
   useEffect(() => {
-    setEntered(resumeRequested);
-  }, [workspace.id, resumeRequested]);
+    setEntered(false);
+  }, [workspace.id]);
 
   return (
     <WorkspaceProvider workspace={workspace}>
@@ -45,6 +45,7 @@ export function WorkspaceShell({ workspace }: { workspace: WorkspaceShape }) {
           </>
         ) : (
           <StartupShell
+            autoBegin={resumeRequested}
             onEnter={() => {
               setEntered(true);
             }}

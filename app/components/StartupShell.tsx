@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDossier } from './DossierContext';
 import { EngineSettingsDrawer } from './EngineSettingsDrawer';
 import { RobotBirdLogo } from './RobotBirdLogo';
@@ -88,11 +88,13 @@ export function StartupShell({
   initialMode = 'automatic-cached',
   workspaceName,
   onSwitchWorkspace,
+  autoBegin = false,
 }: {
   onEnter: () => void;
   initialMode?: StartupMode;
   workspaceName?: string;
   onSwitchWorkspace?: () => void;
+  autoBegin?: boolean;
 }) {
   const { resetSession } = useDossier();
   const workspace = useWorkspace();
@@ -113,6 +115,7 @@ export function StartupShell({
   const [engineOpen, setEngineOpen] = useState(false);
   const [isHostedWeb, setIsHostedWeb] = useState<boolean | null>(null);
   const [hostedEngineMessage, setHostedEngineMessage] = useState('');
+  const autoBeginTriggeredRef = useRef(false);
   const isDemoWorkspace = workspace.id === 'demo_mode';
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
   const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
@@ -186,6 +189,7 @@ export function StartupShell({
 
   useEffect(() => {
     setMode(initialMode);
+    autoBeginTriggeredRef.current = false;
     const ac = new AbortController();
     setBootstrapping(true);
     setStatus(null);
@@ -198,6 +202,18 @@ export function StartupShell({
     })();
     return () => ac.abort();
   }, [workspace.id, fetchStartupStatus, initialMode]);
+
+  useEffect(() => {
+    if (!autoBegin || bootstrapping) return;
+    if (status?.status?.ready) {
+      onEnter();
+      return;
+    }
+    if (status?.status?.running) return;
+    if (autoBeginTriggeredRef.current) return;
+    autoBeginTriggeredRef.current = true;
+    void begin();
+  }, [autoBegin, bootstrapping, status?.status?.ready, status?.status?.running]);
 
   useEffect(() => {
     let cancelled = false;

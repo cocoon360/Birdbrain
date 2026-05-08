@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ConceptTile } from '../ConceptTile';
 import { useDossier } from '../DossierContext';
+import { useWorkspace } from '../WorkspaceProvider';
 import { BRANCH_COLORS } from '@/lib/ui/semantic';
 
 interface Stats {
@@ -66,14 +67,19 @@ interface HubData {
 
 export function HubPanel() {
   const { openConcept, branches, openBranch } = useDossier();
+  const workspace = useWorkspace();
   const [data, setData] = useState<HubData | null>(null);
   const [showAllConcepts, setShowAllConcepts] = useState(false);
 
   useEffect(() => {
-    fetch('/api/hub')
+    const params = new URLSearchParams({ ws: workspace.id });
+    fetch(`/api/hub?${params.toString()}`, {
+      headers: { 'x-birdbrain-workspace': workspace.id },
+      cache: 'no-store',
+    })
       .then((r) => r.json())
       .then(setData);
-  }, []);
+  }, [workspace.id]);
 
   const starterConcepts = data?.concepts ?? [];
   const allConcepts = data?.all_concepts ?? starterConcepts;

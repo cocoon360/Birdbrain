@@ -2,8 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import matter from 'gray-matter';
+import AdmZip from 'adm-zip';
 
-export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'pdf' | 'code';
+export type SourceKind = 'markdown' | 'text' | 'svg' | 'html' | 'pdf' | 'docx' | 'code';
 
 export interface ParsedChunk {
   heading: string | null;
@@ -56,6 +57,7 @@ const TEXT_EXT = new Set([
 const SVG_EXT = new Set(['.svg']);
 const HTML_EXT = new Set(['.html', '.htm', '.xml']);
 const PDF_EXT = new Set(['.pdf']);
+const DOCX_EXT = new Set(['.docx']);
 
 /** Can be disabled via `walkIngestableFiles(..., { includeCode: false })`. */
 const CODE_EXT = new Set([
@@ -196,6 +198,7 @@ function classifyFile(
   if (SVG_EXT.has(ext)) return { kind: 'svg', ext };
   if (HTML_EXT.has(ext)) return { kind: 'html', ext };
   if (PDF_EXT.has(ext)) return { kind: 'pdf', ext };
+  if (DOCX_EXT.has(ext)) return { kind: 'docx', ext };
   if (opts.includeCode && CODE_EXT.has(ext)) return { kind: 'code', ext };
   return null;
 }
@@ -464,6 +467,42 @@ function parseHtmlBody(raw: string, absPath: string): { title: string; body: str
   return { title, body: content };
 }
 
+function buildNormalizedDocumentHtml(params: {
+  title: string;
+  sourceKind: 'pdf' | 'docx';
+  sourceFile: string;
+  body: string;
+}) {
+  const escapedTitle = escapeHtml(params.title);
+  const escapedSource = escapeHtml(params.sourceFile);
+  const escapedBody = escapeHtml(params.body || '');
+  return [
+    '<!doctype html>',
+    '<html>',
+    '<head>',
+    '<meta charset="utf-8" />',
+    `<title>${escapedTitle}</title>`,
+    '</head>',
+    '<body>',
+    `<h1>${escapedTitle}</h1>`,
+    `<p><strong>Source kind:</strong> ${params.sourceKind.toUpperCase()} extraction</p>`,
+    `<p><strong>Source file:</strong> ${escapedSource}</p>`,
+    '<h2>Extracted text</h2>',
+    `<pre>${escapedBody}</pre>`,
+    '</body>',
+    '</html>',
+  ].join('');
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function extractPdfBody(absPath: string): { title: string; body: string } {
   const title = titleFromFilename(absPath);
   const rawBuffer = fs.readFileSync(absPath);
@@ -705,6 +744,61 @@ function pdfUploadNoticeMarkdown(title: string, absPath: string, sizeBytes: numb
   ].filter(Boolean).join('\n\n');
 }
 
+function extractDocxBody(absPath: string): { title: string; body: string } {
+  const title = titleFromFilename(absPath);
+  try {
+    const zip = new AdmZip(absPath);
+    const entry = zip.getEntry('word/document.xml');
+    if (!entry) {
+      return {
+        title,
+        body: [
+          `Source DOCX: ${path.basename(absPath)}`,
+          'DOCX extraction notice: missing word/document.xml in archive.',
+          'Export this file as HTML for the most reliable ingest.',
+        ].join('\n\n'),
+      };
+    }
+    const xml = entry.getData().toString('utf-8');
+    const text = extractDocxText(xml);
+    return {
+      title,
+      body:
+        text ||
+        [
+          `Source DOCX: ${path.basename(absPath)}`,
+          'DOCX extraction notice: no readable text found in document XML.',
+          'Export this file as HTML for the most reliable ingest.',
+        ].join('\n\n'),
+    };
+  } catch {
+    return {
+      title,
+      body: [
+        `Source DOCX: ${path.basename(absPath)}`,
+        'DOCX extraction notice: could not parse this file.',
+        'Export this file as HTML for the most reliable ingest.',
+      ].join('\n\n'),
+    };
+  }
+}
+
+function extractDocxText(xml: string) {
+  let text = xml;
+  text = text.replace(/<\/w:p>/g, '\n\n');
+  text = text.replace(/<\/w:tr>/g, '\n');
+  text = text.replace(/<w:tab\/>/g, '\t');
+  text = text.replace(/<w:br\/>/g, '\n');
+  text = text.replace(/<[^>]+>/g, ' ');
+  text = decodeEntities(text);
+  text = text
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text;
+}
+
 function extractSvgBody(raw: string, absPath: string): { title: string; body: string } {
   const titles = collectTagText(raw, 'title');
   const descs = collectTagText(raw, 'desc');
@@ -793,15 +887,45 @@ export async function parseIngestableFile(file: IngestableFile, docsRoot: string
     }
   } else if (file.kind === 'pdf') {
     const { title: pdfTitle, body } = extractPdfBody(file.path);
-    title = pdfTitle;
-    chunks = body ? chunkByHeadings(body) : [];
-    word_count = countWords(body);
+    const normalizedHtml = buildNormalizedDocumentHtml({
+      title: pdfTitle,
+      sourceKind: 'pdf',
+      sourceFile: path.basename(file.path),
+      body,
+    });
+    const { title: htmlTitle, body: htmlBody } = parseHtmlBody(normalizedHtml, file.path);
+    title = htmlTitle;
+    chunks = htmlBody ? chunkPlainText(htmlBody) : [];
+    word_count = countWords(htmlBody);
     if (!chunks.length && word_count > 0) {
       chunks = [
         {
           heading: null,
           heading_level: 0,
-          body,
+          body: htmlBody,
+          chunk_index: 0,
+          word_count,
+        },
+      ];
+    }
+  } else if (file.kind === 'docx') {
+    const { title: docxTitle, body } = extractDocxBody(file.path);
+    const normalizedHtml = buildNormalizedDocumentHtml({
+      title: docxTitle,
+      sourceKind: 'docx',
+      sourceFile: path.basename(file.path),
+      body,
+    });
+    const { title: htmlTitle, body: htmlBody } = parseHtmlBody(normalizedHtml, file.path);
+    title = htmlTitle;
+    chunks = htmlBody ? chunkPlainText(htmlBody) : [];
+    word_count = countWords(htmlBody);
+    if (!chunks.length && word_count > 0) {
+      chunks = [
+        {
+          heading: null,
+          heading_level: 0,
+          body: htmlBody,
           chunk_index: 0,
           word_count,
         },
