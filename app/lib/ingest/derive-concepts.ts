@@ -86,6 +86,9 @@ const STOPWORDS = new Set([
   'wants', 'say', 'says', 'said', 'see', 'seen', 'saw', 'look',
   'end', 'start', 'begin', 'began', 'begun', 'finish', 'finished',
   'add', 'added', 'remove', 'removed', 'change', 'changed',
+  // product/export scaffolding and generic audience words
+  'user', 'users', 'player', 'players', 'viewer', 'viewers', 'present',
+  'presentation', 'export', 'exports', 'showcase', 'asset', 'assets',
 ]);
 
 // Tokens that commonly appear Title-cased because they start sentences but
@@ -319,21 +322,17 @@ export function deriveConcepts(
     // ── Filename signal ────────────────────────────────────────────────────
     const stem = doc.file_path.split('/').pop()?.replace(/\.md$/i, '') ?? '';
     const filenameTokens = tokenizeStem(stem);
-    for (const tok of filenameTokens) {
-      bump(candidates, tok, category, 'filename', {}, filters);
-    }
-    // Also consider the whole stem (as a phrase, if multi-token)
     if (filenameTokens.length > 1) {
       const phrase = filenameTokens.join(' ');
       bump(candidates, phrase, category, 'filename', {}, filters);
+    } else {
+      for (const tok of filenameTokens) {
+        bump(candidates, tok, category, 'filename', {}, filters);
+      }
     }
     // H1 / document title
     if (doc.title) {
       bump(candidates, doc.title, category, 'heading', {}, filters);
-      // Also tokens from the title
-      for (const tok of tokenizeStem(doc.title)) {
-        bump(candidates, tok, category, 'heading', {}, filters);
-      }
     }
 
     // ── Heading signal (H1, H2 only — deeper headings are usually structural) ──
@@ -374,7 +373,7 @@ export function deriveConcepts(
     const qualifies =
       entry.filename_hits >= 2 ||
       (score >= 6 && distinctSignals >= 2) ||
-      (bodyDocHits >= 4 && entry.total_body_mentions >= 12);
+      (/\s/.test(entry.displayName) && bodyDocHits >= 4 && entry.total_body_mentions >= 12);
 
     if (!qualifies) continue;
 

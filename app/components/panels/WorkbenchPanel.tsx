@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BriefView, type BriefPayload } from '../BriefView';
 import { useDossier } from '../DossierContext';
+import { useWorkspace } from '../WorkspaceProvider';
 import { documentStatusBadgeLabel } from '@/lib/ui/semantic';
 
 interface SearchResult {
@@ -90,6 +91,7 @@ function renderSnippet(snippet: string): React.ReactNode {
 
 export function WorkbenchPanel() {
   const { openDoc, openConcept } = useDossier();
+  const workspace = useWorkspace();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchStatus, setSearchStatus] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -102,11 +104,15 @@ export function WorkbenchPanel() {
   const [examples, setExamples] = useState<string[]>([]);
 
   useEffect(() => {
-    fetch('/api/concepts')
+    const params = new URLSearchParams({ ws: workspace.id });
+    fetch(`/api/concepts?${params.toString()}`, {
+      headers: { 'x-birdbrain-workspace': workspace.id },
+      cache: 'no-store',
+    })
       .then((r) => r.json())
       .then((data) => setExamples(buildExamples(data.concepts ?? [])))
       .catch(() => setExamples([]));
-  }, []);
+  }, [workspace.id]);
 
   useEffect(() => {
     if (!searchQuery.trim() || searchQuery.trim().length < 2) {
@@ -118,14 +124,18 @@ export function WorkbenchPanel() {
       setSearchLoading(true);
       const url = new URL('/api/search', window.location.origin);
       url.searchParams.set('q', searchQuery.trim());
+      url.searchParams.set('ws', workspace.id);
       if (searchStatus) url.searchParams.set('status', searchStatus);
-      fetch(url.toString())
+      fetch(url.toString(), {
+        headers: { 'x-birdbrain-workspace': workspace.id },
+        cache: 'no-store',
+      })
         .then((r) => r.json())
         .then((data) => setSearchResults(data.results ?? []))
         .finally(() => setSearchLoading(false));
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [searchQuery, searchStatus]);
+  }, [searchQuery, searchStatus, workspace.id]);
 
   async function ask(q?: string) {
     const finalQ = (q ?? askQuery).trim();
@@ -140,7 +150,7 @@ export function WorkbenchPanel() {
     try {
       const res = await fetch('/api/brief', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-birdbrain-workspace': workspace.id },
         body: JSON.stringify({ query: finalQ }),
       });
       const data = await res.json();

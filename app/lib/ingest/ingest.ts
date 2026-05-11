@@ -1,5 +1,6 @@
 import path from 'path';
 import { getDb } from '../db/database';
+import { deriveConcepts } from './derive-concepts';
 import {
   parseIngestableFile,
   walkIngestableFiles,
@@ -151,6 +152,7 @@ export async function runIngestion(
     INSERT INTO chunks (document_id, heading, heading_level, body, chunk_index, word_count)
     VALUES (@document_id, @heading, @heading_level, @body, @chunk_index, @word_count)
   `);
+  const chunkIdsByPath = new Map<string, { documentId: number; chunkIdsByIndex: number[] }>();
 
   // ── Pass 2: Insert documents and chunks only ───────────────────────────────
   const seenPaths = new Set<string>();
@@ -176,9 +178,10 @@ export async function runIngestion(
     const docId = docRow.id;
 
     deleteChunks.run(docId);
+    const chunkIdsByIndex: number[] = [];
 
     for (const chunk of doc.chunks) {
-      insertChunk.run({
+      const result = insertChunk.run({
         document_id: docId,
         heading: chunk.heading ?? null,
         heading_level: chunk.heading_level,
@@ -186,7 +189,9 @@ export async function runIngestion(
         chunk_index: chunk.chunk_index,
         word_count: chunk.word_count,
       });
+      chunkIdsByIndex[chunk.chunk_index] = Number(result.lastInsertRowid);
     }
+    chunkIdsByPath.set(doc.file_path, { documentId: docId, chunkIdsByIndex });
 
     if (isNew) stats.added++;
     else stats.updated++;
@@ -250,6 +255,18 @@ export async function runIngestion(
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run('corpus_signature', buildCorpusSignature(parsed));
 
+  // Seed deterministic concepts from the freshly parsed corpus so concept
+  // surfaces still work before AI ontology generation completes.
+  const seededConcepts = deriveConcepts(parsed, guidance);
+  replaceSeededConcepts({
+    db,
+    parsed,
+    seededConcepts,
+    chunkIdsByPath,
+  });
+  stats.entities_seeded = seededConcepts.length;
+  stats.mentions_recorded = countSeededMentionRows(db);
+
   return stats;
 }
 
@@ -258,4 +275,89 @@ function buildCorpusSignature(parsed: ParsedDocument[]): string {
   const maxMtime = parsed.reduce((max, doc) => Math.max(max, doc.file_mtime), 0);
   const totalWords = parsed.reduce((sum, doc) => sum + doc.word_count, 0);
   return `${total}:${maxMtime}:${totalWords}`;
+}
+
+function replaceSeededConcepts(input: {
+  db: ReturnType<typeof getDb>;
+  parsed: ParsedDocument[];
+  seededConcepts: ReturnType<typeof deriveConcepts>;
+  chunkIdsByPath: Map<string, { documentId: number; chunkIdsByIndex: number[] }>;
+}) {
+  const { db, parsed, seededConcepts, chunkIdsByPath } = input;
+  const existingSeeded = db
+    .prepare(`SELECT id FROM entities WHERE source = 'seeded'`)
+    .all() as Array<{ id: number }>;
+  if (existingSeeded.length > 0) {
+    db.prepare(
+      `DELETE FROM entity_mentions WHERE entity_id IN (${existingSeeded.map(() => '?').join(',')})`
+    ).run(...existingSeeded.map((row) => row.id));
+  }
+  db.prepare(`DELETE FROM entities WHERE source = 'seeded'`).run();
+
+  const insertEntity = db.prepare(
+    `INSERT INTO entities (slug, name, type, aliases_json, summary, source, created_at)
+     VALUES (?, ?, ?, ?, ?, 'seeded', ?)`
+  );
+  const insertMention = db.prepare(
+    `INSERT INTO entity_mentions (entity_id, document_id, chunk_id, match_count)
+     VALUES (?, ?, ?, ?)`
+  );
+  const now = Math.floor(Date.now() / 1000);
+
+  for (const concept of seededConcepts) {
+    const summary = buildSeededConceptSummary(concept.name, concept.type, concept.evidence.body_doc_hits);
+    const entityResult = insertEntity.run(
+      concept.slug,
+      concept.name,
+      concept.type,
+      JSON.stringify(concept.aliases),
+      summary,
+      now
+    );
+    const entityId = Number(entityResult.lastInsertRowid);
+    for (const doc of parsed) {
+      const docRef = chunkIdsByPath.get(doc.file_path);
+      if (!docRef) continue;
+      for (const chunk of doc.chunks) {
+        const chunkId = docRef.chunkIdsByIndex[chunk.chunk_index];
+        if (!chunkId) continue;
+        const matchCount = countAliasMatches([chunk.heading ?? '', chunk.body].join('\n'), concept.aliases);
+        if (matchCount > 0) {
+          insertMention.run(entityId, docRef.documentId, chunkId, matchCount);
+        }
+      }
+    }
+  }
+}
+
+function buildSeededConceptSummary(name: string, type: string, documentCount?: number) {
+  const kind = type && type !== 'concept' ? type : 'concept';
+  if (documentCount && documentCount > 1) {
+    return `${name} is a recurring ${kind} across ${documentCount} documents in this workspace.`;
+  }
+  return `${name} is a recurring ${kind} in this workspace.`;
+}
+
+function countAliasMatches(text: string, aliases: string[]) {
+  return aliases.reduce((sum, alias) => {
+    if (!alias || alias.length < 2) return sum;
+    const matches = text.match(new RegExp(`\\b${escapeRegExp(alias)}\\b`, 'gi'));
+    return sum + (matches?.length ?? 0);
+  }, 0);
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function countSeededMentionRows(db: ReturnType<typeof getDb>) {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM entity_mentions em
+       JOIN entities e ON e.id = em.entity_id
+       WHERE e.source = 'seeded'`
+    )
+    .get() as { n: number };
+  return row.n;
 }

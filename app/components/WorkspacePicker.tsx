@@ -171,7 +171,7 @@ export function WorkspacePicker({
   const enterWorkspace = useCallback(
     (workspaceId: string) => {
       setPhase({ kind: 'idle' });
-      router.push(`/w/${encodeURIComponent(workspaceId)}`);
+      router.push(`/w/${encodeURIComponent(workspaceId)}?resume=1`);
     },
     [router]
   );
@@ -477,14 +477,6 @@ export function WorkspacePicker({
                     style={primaryButtonStyle(busyId === ws.id)}
                   >
                     {busyId === ws.id ? 'opening…' : 'open'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openWorkspace(ws, { ingestFirst: true, includeCode })}
-                    disabled={busyId === ws.id}
-                    style={secondaryButtonStyle(busyId === ws.id)}
-                  >
-                    re-ingest + open
                   </button>
                   {ws.id === 'demo_mode' ? (
                     <span style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: 12 }}>

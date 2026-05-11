@@ -24,3 +24,12 @@ export async function withWorkspaceRoute<T>(
     return handler(ctx);
   });
 }
+
+// Vercel/Next route-module type checks can interpret this file as a route
+// because of its filename. Provide a no-op handler so those checks pass.
+export async function GET() {
+  return NextResponse.json(
+    { error: { code: 'not-found', message: 'Not a public route.' } },
+    { status: 404 }
+  );
+}

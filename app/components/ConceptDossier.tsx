@@ -127,7 +127,6 @@ export function ConceptDossier() {
   const [showEvidence, setShowEvidence] = useState(false);
   const [queuingPhrase, setQueuingPhrase] = useState<string | null>(null);
   const [queueActivity, setQueueActivity] = useState<'idle' | 'status' | 'generating'>('idle');
-  const [regenerating, setRegenerating] = useState(false);
   const [exportStatus, setExportStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const exportStatusTimer = useRef<number | null>(null);
   const [dossierViewMode, setDossierViewMode] = useState<DossierViewMode>(() => {
@@ -276,32 +275,6 @@ export function ConceptDossier() {
   const historicalEvidence = (data?.evidence ?? []).filter(
     (row) => !['canon', 'working', 'active'].includes(row.doc_status)
   );
-
-  async function regenerateDossier() {
-    if (!conceptSlug || !data) return;
-    setRegenerating(true);
-    try {
-      const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'regenerate',
-          profile: requestMode,
-          from: branchContext.fromSlug ?? undefined,
-          root: branchContext.rootSlug ?? undefined,
-          branch: branchContext.branchId ?? undefined,
-          fork: effectiveFork === 'spanify' ? 'spanify' : undefined,
-        }),
-      });
-      const d = (await res.json()) as DossierData;
-      if (d && typeof d === 'object' && 'concept' in d && d.concept) {
-        setData(d);
-        markBranchStatus(conceptSlug, dossierBranchLooksPending(d) ? 'pending' : 'ready');
-      }
-    } finally {
-      setRegenerating(false);
-    }
-  }
 
   async function onCandidateClick(phrase: string) {
     if (!conceptSlug) return;
@@ -586,25 +559,6 @@ export function ConceptDossier() {
                   >
                     {exportStatus === 'copied' ? 'Copied' : exportStatus === 'failed' ? 'Copy failed' : 'Export'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void regenerateDossier()}
-                    disabled={regenerating || data.blocked}
-                    title="Clear cached output and run the model again with current settings and prompts."
-                    style={{
-                      background: 'transparent',
-                      border: '1px solid #2a2a2a',
-                      color: regenerating ? '#444' : '#888',
-                      cursor: regenerating || data.blocked ? 'not-allowed' : 'pointer',
-                      fontSize: '0.55rem',
-                      letterSpacing: '0.14em',
-                      textTransform: 'uppercase',
-                      fontWeight: 600,
-                      padding: '6px 10px',
-                    }}
-                  >
-                    {regenerating ? '…' : 'Regenerate'}
-                  </button>
                 </div>
               }
             />
@@ -632,27 +586,6 @@ export function ConceptDossier() {
 
         {!loading && data?.pending && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => void regenerateDossier()}
-                disabled={regenerating || Boolean(data.blocked)}
-                title="Drop cached output and re-queue or re-run from scratch."
-                style={{
-                  background: 'transparent',
-                  border: '1px solid #2a2a2a',
-                  color: regenerating ? '#444' : '#888',
-                  cursor: regenerating || data.blocked ? 'not-allowed' : 'pointer',
-                  fontSize: '0.55rem',
-                  letterSpacing: '0.14em',
-                  textTransform: 'uppercase',
-                  fontWeight: 600,
-                  padding: '6px 10px',
-                }}
-              >
-                {regenerating ? '…' : 'Regenerate'}
-              </button>
-            </div>
             {data.precontext && <PrecontextCard precontext={data.precontext} />}
             <PendingBanner
               name={targetName}

@@ -58,6 +58,12 @@ interface HubData {
     failed: boolean;
     summary_text?: string | null;
   };
+  concept_surface?: {
+    ready: boolean;
+    source: 'ontology' | 'local' | 'none';
+    ontology_ready: boolean;
+    fallback_ready: boolean;
+  };
   meta: Meta;
   stats: Stats;
   concepts: Concept[];
@@ -87,7 +93,8 @@ export function HubPanel() {
   const top = visibleConcepts.slice(0, 3);
   const next = visibleConcepts.slice(3);
   const hiddenConceptCount = Math.max(0, allConcepts.length - starterConcepts.length);
-  const blocked = data?.startup ? !data.startup.ready : false;
+  const usingLocalConcepts = data?.concept_surface?.source === 'local';
+  const projectMapUnavailable = data?.startup ? !data.startup.ready : false;
 
   return (
     <div className="metro-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -108,6 +115,7 @@ export function HubPanel() {
             className="metro-surface"
             style={{
               marginTop: 12,
+              marginBottom: 18,
               maxWidth: 620,
               padding: '10px 12px',
               color: 'var(--text-dim)',
@@ -134,7 +142,7 @@ export function HubPanel() {
           </div>
       )}
 
-      {blocked && (
+      {projectMapUnavailable && (
           <div
             className="metro-surface"
             style={{
@@ -146,15 +154,16 @@ export function HubPanel() {
               lineHeight: 1.6,
             }}
           >
-            Bird Brain has not built a project map yet. Use the start screen to build or rebuild it
-            before relying on hub concepts.
+            {usingLocalConcepts
+              ? 'Bird Brain is showing locally derived concepts while the project map is unavailable. Rebuild from the start screen for stronger starter lenses.'
+              : 'Bird Brain has not built a project map yet. Use the start screen to build or rebuild it before relying on hub concepts.'}
           </div>
       )}
 
       {top.length > 0 && (
           <>
             <SectionHeader
-              title={blocked ? 'LOCAL CONCEPTS' : showAllConcepts ? 'ALL CONCEPTS' : 'STARTER LENSES'}
+              title={usingLocalConcepts ? 'LOCAL CONCEPTS' : showAllConcepts ? 'ALL CONCEPTS' : 'STARTER LENSES'}
               action={
                 hiddenConceptCount > 0 ? (
                   <button
@@ -192,7 +201,7 @@ export function HubPanel() {
                 fontWeight: 600,
               }}
             >
-              {blocked
+              {usingLocalConcepts
                 ? `Showing ${visibleConcepts.length} locally derived concepts while the project map is unavailable.`
                 : showAllConcepts
                   ? `Showing all ${allConcepts.length} concepts, ranked by grounding.`

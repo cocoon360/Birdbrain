@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BriefView, type BriefPayload } from '../BriefView';
 import { useDossier } from '../DossierContext';
+import { useWorkspace } from '../WorkspaceProvider';
 
 interface Concept {
   slug: string;
@@ -38,6 +39,7 @@ function buildExamples(concepts: Concept[]): string[] {
 
 export function AskPanel() {
   const { openConcept } = useDossier();
+  const workspace = useWorkspace();
   const [query, setQuery] = useState('');
   const [payload, setPayload] = useState<BriefPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -45,11 +47,15 @@ export function AskPanel() {
   const [examples, setExamples] = useState<string[]>([]);
 
   useEffect(() => {
-    fetch('/api/concepts')
+    const params = new URLSearchParams({ ws: workspace.id });
+    fetch(`/api/concepts?${params.toString()}`, {
+      headers: { 'x-birdbrain-workspace': workspace.id },
+      cache: 'no-store',
+    })
       .then((r) => r.json())
       .then((data) => setExamples(buildExamples(data.concepts ?? [])))
       .catch(() => setExamples([]));
-  }, []);
+  }, [workspace.id]);
 
   async function ask(q?: string) {
     const finalQ = (q ?? query).trim();
@@ -64,7 +70,7 @@ export function AskPanel() {
     try {
       const res = await fetch('/api/brief', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-birdbrain-workspace': workspace.id },
         body: JSON.stringify({ query: finalQ }),
       });
       const data = await res.json();

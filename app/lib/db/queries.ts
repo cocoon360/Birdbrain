@@ -293,8 +293,28 @@ export function getEntities(type?: string, limit = 24): EntityRow[] {
 }
 
 export function getEntityBySlug(slug: string): EntityRow | undefined {
-  const rows = getEntities(undefined, 500);
-  return rows.find((row) => row.slug === slug);
+  const db = getDb();
+  return db
+    .prepare(
+      `
+      SELECT
+        e.id,
+        e.slug,
+        e.name,
+        e.type,
+        e.summary,
+        COALESCE(SUM(em.match_count), 0) AS mention_count,
+        COUNT(DISTINCT em.document_id) AS document_count,
+        COUNT(DISTINCT CASE WHEN d.status = 'canon' THEN em.document_id END) AS canon_docs,
+        COUNT(DISTINCT CASE WHEN d.status = 'working' THEN em.document_id END) AS working_docs
+      FROM entities e
+      LEFT JOIN entity_mentions em ON em.entity_id = e.id
+      LEFT JOIN documents d ON d.id = em.document_id
+      WHERE e.slug = ?
+      GROUP BY e.id
+    `
+    )
+    .get(slug) as EntityRow | undefined;
 }
 
 export function getEntityMentions(slug: string, limit = 18): EntityEvidenceRow[] {

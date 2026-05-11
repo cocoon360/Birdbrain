@@ -171,13 +171,7 @@ async function materializeUploadedFiles(
 
   const stats: MaterializeStats = { accepted: 0, skipped: 0, bytes: 0, outputDir: root };
   const folderPrefix = commonFolderPrefix(files.map((file) => file.relativePath));
-
-  const planned: Array<{
-    relativePath: string;
-    objectPath: string;
-    size: number;
-    dest: string;
-  }> = [];
+  const planned: Array<{ relativePath: string; objectPath: string; size: number; dest: string }> = [];
 
   for (const file of files) {
     if (stats.accepted >= DEFAULT_MAX_FILES || stats.bytes + file.size > DEFAULT_MAX_ACCEPTED_BYTES) {
@@ -196,15 +190,14 @@ async function materializeUploadedFiles(
       stats.skipped++;
       continue;
     }
-
     planned.push({ ...file, dest });
     stats.accepted++;
     stats.bytes += file.size;
   }
 
   let next = 0;
-  const workers = Math.max(1, Math.min(DOWNLOAD_CONCURRENCY, planned.length));
-  const failedPaths = new Set<string>();
+  const workerCount = Math.max(1, Math.min(DOWNLOAD_CONCURRENCY, planned.length));
+  const failed = new Set<string>();
 
   async function worker() {
     while (true) {
@@ -213,7 +206,7 @@ async function materializeUploadedFiles(
       const item = planned[idx];
       const { data, error } = await supabase.storage.from(bucket).download(item.objectPath);
       if (error || !data) {
-        failedPaths.add(item.relativePath);
+        failed.add(item.relativePath);
         continue;
       }
       const bytes = Buffer.from(await data.arrayBuffer());
@@ -222,15 +215,15 @@ async function materializeUploadedFiles(
     }
   }
 
-  await Promise.all(Array.from({ length: workers }, () => worker()));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-  if (failedPaths.size > 0) {
-    stats.accepted -= failedPaths.size;
-    for (const failedPath of failedPaths) {
-      const failed = planned.find((item) => item.relativePath === failedPath);
-      if (failed) stats.bytes -= failed.size;
+  if (failed.size > 0) {
+    stats.accepted -= failed.size;
+    for (const relativePath of failed) {
+      const item = planned.find((entry) => entry.relativePath === relativePath);
+      if (item) stats.bytes -= item.size;
     }
-    stats.skipped += failedPaths.size;
+    stats.skipped += failed.size;
   }
 
   return stats;

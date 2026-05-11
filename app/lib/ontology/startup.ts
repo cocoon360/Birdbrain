@@ -13,10 +13,13 @@ import {
   setProjectMetaValue,
   startOntologyRun,
   type OntologyConceptRow,
+  type StartupStatus,
   type StarterLensRow,
 } from '../db/queries';
 import { getEngineForWorkspace, isLocalDemoEngineActive } from '../engine';
+import { getCurrentWorkspace } from '../workspaces/context';
 import { slugifyPhrase } from '../synthesis/spanify';
+import { GENERIC_ONTOLOGY_NOISE_SLUGS } from './noise';
 
 type StartupMode = 'automatic-cached' | 'always-fresh' | 'manual';
 
@@ -76,9 +79,29 @@ export async function rebuildOntology(
 
     const packet = buildCorpusPacket();
     const shape = describeCorpusShape(packet, meta);
-    const overview = await runOverviewPass(packet, meta, shape);
-    const concepts = await runConceptPass(packet, meta, overview, shape);
-    const lenses = await runLensPass(packet, meta, overview, concepts);
+    let overview: OverviewPass;
+    let concepts: OntologyConceptRow[];
+    let lenses: StarterLensRow[];
+    try {
+      overview = await runOverviewPass(packet, meta, shape);
+      concepts = await runConceptPass(packet, meta, overview, shape);
+      lenses = await runLensPass(packet, meta, overview, concepts);
+    } catch (error) {
+      if (shouldRequireAiOntology()) {
+        throw error;
+      }
+      // Hosted reliability fallback: if AI ontology generation fails or returns
+      // malformed output, publish deterministic local concepts so Hub never
+      // ends up as "docs ingested, zero concepts".
+      console.warn(
+        '[ontology] AI startup pass failed; falling back to local ontology.',
+        error instanceof Error ? error.message : error
+      );
+      const local = buildLocalOntology(meta);
+      overview = local.overview;
+      concepts = local.concepts;
+      lenses = local.lenses;
+    }
 
     replaceOntologyArtifacts({
       runId,
@@ -99,6 +122,25 @@ export async function rebuildOntology(
     failOntologyRun(runId, message);
     throw error;
   }
+}
+
+function shouldRequireAiOntology() {
+  const workspace = getCurrentWorkspace();
+  return process.env.VERCEL === '1' && workspace?.source_kind === 'web-upload';
+}
+
+export function statusNeedsRequiredAiRebuild(status: StartupStatus) {
+  return shouldRequireAiOntology() && isLocalFallbackRun(status.latest_run);
+}
+
+function isLocalFallbackRun(run: StartupStatus['latest_run']) {
+  if (!run || run.status !== 'ready') return false;
+  const haystack = `${run.summary_text ?? ''}\n${run.overview_json ?? ''}`.toLowerCase();
+  return (
+    haystack.includes('locally derived') ||
+    haystack.includes('without an ai provider') ||
+    haystack.includes('demo mode uses deterministic concept derivation')
+  );
 }
 
 function completeLocalOntologyRun(
@@ -124,12 +166,13 @@ function completeLocalOntologyRun(
 
 export async function ensureOntologyReady(startupMode: StartupMode) {
   const status = getStartupStatus();
+  const needsAiRebuild = statusNeedsRequiredAiRebuild(status);
   clearStaleGeneratedArtifacts({
     currentCorpusSignature: status.current_corpus_signature,
     ontologyCorpusSignature: status.ontology_corpus_signature,
   });
   if (startupMode === 'manual') return status;
-  if (startupMode === 'always-fresh' || status.missing || status.stale || status.failed) {
+  if (startupMode === 'always-fresh' || status.missing || status.stale || status.failed || needsAiRebuild) {
     await rebuildOntology(startupMode);
   }
   return getStartupStatus();
@@ -140,27 +183,31 @@ function buildLocalOntology(meta: ReturnType<typeof getProjectMeta>): {
   concepts: OntologyConceptRow[];
   lenses: StarterLensRow[];
 } {
-  const entities = getEntities(undefined, 40);
-  const localEntities = entities.length > 0 ? entities : deriveLocalConceptsFromCorpus();
-  const concepts = entities.map((entity) => ({
+  // Always prefer a fresh corpus-derived snapshot so fallback mode does not
+  // preserve stale generic rows from earlier runs.
+  const localEntities = deriveLocalConceptsFromCorpus();
+  const concepts = localEntities.map((entity) => ({
     slug: entity.slug,
     name: entity.name,
     type: normalizeConceptType(entity.type),
     aliases: [entity.name],
-    summary:
-      entity.summary?.trim() ||
-      `${entity.name} is a recurring ${entity.type || 'concept'} in ${meta.project_name}.`,
-    rationale: `Demo mode promoted this from the ingested files without calling an AI model.`,
+    summary: entity.summary,
+    rationale: 'Demo mode derived this topic from filenames, headings, and repeated phrases.',
   }));
   if (concepts.length === 0) {
-    concepts.push(...localEntities.map((entity) => ({
-      slug: entity.slug,
-      name: entity.name,
-      type: normalizeConceptType(entity.type),
-      aliases: [entity.name],
-      summary: entity.summary,
-      rationale: 'Demo mode derived this topic from filenames, headings, and repeated phrases.',
-    })));
+    const entityFallback = getEntities(undefined, 40)
+      .filter((entity) => !GENERIC_ONTOLOGY_NOISE_SLUGS.has(entity.slug))
+      .map((entity) => ({
+        slug: entity.slug,
+        name: entity.name,
+        type: normalizeConceptType(entity.type),
+        aliases: [entity.name],
+        summary:
+          entity.summary?.trim() ||
+          `${entity.name} is a recurring ${entity.type || 'concept'} in ${meta.project_name}.`,
+        rationale: `Demo mode promoted this from the ingested files without calling an AI model.`,
+      }));
+    concepts.push(...entityFallback);
   }
   const lenses = concepts.slice(0, 9).map((concept, index) => ({
     concept_slug: concept.slug,
@@ -270,6 +317,7 @@ function cleanLocalConceptName(value: string): string | null {
   if (cleaned.length < 3 || cleaned.length > 72) return null;
   if (/^\d+$/.test(cleaned)) return null;
   if (/^(readme|index|overview|notes?|draft|final|untitled)$/i.test(cleaned)) return null;
+  if (GENERIC_ONTOLOGY_NOISE_SLUGS.has(slugifyPhrase(cleaned))) return null;
   return cleaned
     .split(' ')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))

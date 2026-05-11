@@ -52,11 +52,7 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     }
   }
 
-  useEffect(() => {
-    return () => {
-      clearFolderWaitTimer();
-    };
-  }, []);
+  useEffect(() => () => clearFolderWaitTimer(), []);
 
   async function upload(selectedFiles: File[]) {
     clearFolderWaitTimer();
@@ -79,10 +75,9 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       return;
     }
 
+    const filtered = getReadableFolderFiles(selectedFiles);
     const oversizedFiles = selectedFiles.filter((file) => file.size > WEB_UPLOAD_MAX_FILE_MB * 1024 * 1024);
     const oversizedSet = new Set(oversizedFiles);
-
-    const filtered = getReadableFolderFiles(selectedFiles);
     const files = filtered.accepted.filter((item) => !oversizedSet.has(item.file));
     if (files.length === 0) {
       setBusy(false);
@@ -171,9 +166,7 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         clearFolderWaitTimer();
         setMessage('Waiting for folder selection...');
         folderWaitTimerRef.current = window.setTimeout(() => {
-          setMessage(
-            'Folder picker did not return any files yet. If nothing appears, tap choose folder again.'
-          );
+          setMessage('Folder picker did not return any files yet. If nothing appears, tap choose folder again.');
           folderWaitTimerRef.current = null;
         }, 15000);
       }
@@ -201,16 +194,6 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
           {busy ? 'working...' : `choose folder (max ${WEB_UPLOAD_MAX_MB} MB)`}
           <input {...folderInputProps} />
         </label>
-        <span
-          style={{
-            color: '#e74c9b',
-            fontSize: 12,
-            fontStyle: 'italic',
-            lineHeight: 1.35,
-          }}
-        >
-          pdf ingestion is in the works - thanks for your patience with read quality right now.
-        </span>
       </div>
       {message && (
         <div

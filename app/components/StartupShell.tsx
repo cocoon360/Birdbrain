@@ -107,7 +107,6 @@ export function StartupShell({
   const [rebuildSteps, setRebuildSteps] = useState<string[]>([]);
   /** Set when /api/startup/status fails so we don’t look “stuck loading” forever. */
   const [statusFetchError, setStatusFetchError] = useState<string | null>(null);
-  const [ingesting, setIngesting] = useState(false);
   /** First load (or workspace switch) until the status request settles. */
   const [bootstrapping, setBootstrapping] = useState(true);
   const [runMode, setRunMode] = useState<RunMode>('ai');
@@ -120,7 +119,6 @@ export function StartupShell({
   const runModeOptions: RunMode[] = isDemoWorkspace ? ['local', 'ai'] : ['ai'];
   const activeStartupMode: StartupMode = isHostedWeb ? 'automatic-cached' : mode;
   const showStartupModeChooser = isHostedWeb === false;
-  const canRescanFolder = !isHostedWeb || status?.workspace?.source_kind !== 'web-upload';
 
   const workspaceApiUrl = useCallback(
     (path: string) => {
@@ -184,7 +182,7 @@ export function StartupShell({
         return null;
       }
     },
-    []
+    [workspaceApiInit, workspaceApiUrl]
   );
 
   useEffect(() => {
@@ -282,47 +280,6 @@ export function StartupShell({
       await refreshStatus();
     } finally {
       setSavingRunMode(false);
-    }
-  }
-
-  async function runCorpusIngest(includeCode = true) {
-    setIngesting(true);
-    setMessage('');
-    setRebuildSteps([]);
-    try {
-      const res = await fetch(workspaceApiUrl('/api/workspace/ingest'), workspaceApiInit({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspace_id: workspace.id,
-          include_code: includeCode,
-        }),
-      }));
-      const json = (await res.json()) as {
-        error?: string;
-        stats?: { total: number; added: number; updated: number };
-      };
-      if (!res.ok) {
-        setMessage(json.error || 'Folder scan failed.');
-        return;
-      }
-      const st = json.stats;
-      if (st) {
-        if (st.total === 0) {
-          setMessage('Ingest finished, but no readable files were found under this workspace folder.');
-        } else {
-          setMessage(
-            `Indexed ${st.total} file${st.total === 1 ? '' : 's'} (${st.added} new, ${st.updated} updated).`
-          );
-        }
-      } else {
-        setMessage('Folder scan finished.');
-      }
-      await refreshStatus();
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Folder scan failed.');
-    } finally {
-      setIngesting(false);
     }
   }
 
@@ -433,13 +390,13 @@ export function StartupShell({
     const chunks = stats?.total_chunks ?? 0;
     if (!stats && !sig) return null;
     if (!sig && n === 0) {
-      return 'Run re-scan folder so Bird Brain scans your folder and writes documents into the local database.';
+      return 'No readable folder index is available yet. Start again with a fresh folder upload.';
     }
     if (!sig && n > 0) {
-      return `${n} document(s) in the database, but folder metadata is missing — run re-scan once to repair.`;
+      return `${n} document(s) in the database, but folder metadata is missing. Start again with a fresh folder upload.`;
     }
     if (sig && n === 0) {
-      return 'Folder metadata exists but the document index is empty — run re-scan folder.';
+      return 'Folder metadata exists but the document index is empty. Start again with a fresh folder upload.';
     }
     const last = stats?.last_ingested;
     const lastBit =
@@ -743,63 +700,40 @@ export function StartupShell({
           <button
             type="button"
             onClick={begin}
-            disabled={busy || ingesting || bootstrapping}
+            disabled={busy || bootstrapping}
             style={{
               background: canEnter ? 'var(--status-canon)' : 'var(--accent)',
               color: '#041015',
               border: 'none',
               padding: '12px 20px',
-              cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
+              cursor: busy || bootstrapping ? 'wait' : 'pointer',
               fontSize: type.stamp,
               letterSpacing: '0.12em',
               textTransform: 'uppercase',
               fontWeight: 700,
-              opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
+              opacity: busy || bootstrapping ? 0.7 : 1,
               fontFamily: metroFont,
             }}
           >
             {bootstrapping ? 'loading…' : busy ? 'working…' : canEnter ? 'enter' : 'build overview'}
           </button>
-          {canRescanFolder && (
-            <button
-              type="button"
-              onClick={() => void runCorpusIngest(false)}
-              disabled={busy || ingesting || bootstrapping}
-              title="Scan the project folder again and refresh file stats. Required before the first overview if you skipped scanning when opening."
-              style={{
-                background: 'transparent',
-                color: 'var(--text)',
-                border: '1px solid var(--border)',
-                padding: '12px 20px',
-                cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
-                fontSize: type.stamp,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                fontWeight: 700,
-                opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
-                fontFamily: metroFont,
-              }}
-            >
-              {ingesting ? 'scanning…' : 're-scan folder'}
-            </button>
-          )}
           {canEnter && !isHostedWeb && (
             <button
               type="button"
               onClick={() => rebuild(true)}
-              disabled={busy || ingesting || bootstrapping}
+              disabled={busy || bootstrapping}
               title="Force a fresh overview without entering — useful to preview the summary."
               style={{
                 background: 'transparent',
                 color: 'var(--text)',
                 border: '1px solid var(--border)',
                 padding: '12px 20px',
-                cursor: busy || ingesting || bootstrapping ? 'wait' : 'pointer',
+                cursor: busy || bootstrapping ? 'wait' : 'pointer',
                 fontSize: type.stamp,
                 letterSpacing: '0.12em',
                 textTransform: 'uppercase',
                 fontWeight: 700,
-                opacity: busy || ingesting || bootstrapping ? 0.7 : 1,
+                opacity: busy || bootstrapping ? 0.7 : 1,
                 fontFamily: metroFont,
               }}
             >

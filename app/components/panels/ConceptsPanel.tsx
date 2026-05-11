@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ConceptTile } from '../ConceptTile';
+import { useWorkspace } from '../WorkspaceProvider';
 
 interface Concept {
   slug: string;
@@ -31,19 +32,26 @@ const TYPE_GROUPS: { type: string; label: string }[] = [
 const DEFAULT_VISIBLE_CONCEPTS = 36;
 
 export function ConceptsPanel() {
+  const workspace = useWorkspace();
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [filter, setFilter] = useState<string>('all');
   const [showAll, setShowAll] = useState(false);
-  const [ready, setReady] = useState(true);
+  const [surfaceSource, setSurfaceSource] = useState<'ontology' | 'local' | 'none' | null>(null);
+  const [surfaceReady, setSurfaceReady] = useState(true);
 
   useEffect(() => {
-    fetch('/api/concepts?limit=500')
+    const params = new URLSearchParams({ limit: '500', ws: workspace.id });
+    fetch(`/api/concepts?${params.toString()}`, {
+      headers: { 'x-birdbrain-workspace': workspace.id },
+      cache: 'no-store',
+    })
       .then((r) => r.json())
       .then((data) => {
         setConcepts(data.concepts ?? []);
-        setReady(Boolean(data.startup?.ready ?? true));
+        setSurfaceReady(Boolean(data.concept_surface?.ready ?? data.startup?.ready ?? true));
+        setSurfaceSource(data.concept_surface?.source ?? null);
       });
-  }, []);
+  }, [workspace.id]);
 
   const grouped = useMemo(() => {
     const map: Record<string, Concept[]> = {};
@@ -138,7 +146,7 @@ export function ConceptsPanel() {
           </button>
         )}
       </div>
-      {ready && concepts.length > 0 && (
+      {surfaceReady && concepts.length > 0 && (
         <div
           style={{
             flexShrink: 0,
@@ -151,9 +159,11 @@ export function ConceptsPanel() {
             fontWeight: 600,
           }}
         >
-          {showAll
-            ? `Showing all ${concepts.length} concepts, ranked by grounding.`
-            : `Showing top ${Math.min(DEFAULT_VISIBLE_CONCEPTS, concepts.length)} of ${concepts.length} concepts.`}
+          {surfaceSource === 'local'
+            ? `Showing ${concepts.length} locally derived concepts while the project map is unavailable.`
+            : showAll
+              ? `Showing all ${concepts.length} concepts, ranked by grounding.`
+              : `Showing top ${Math.min(DEFAULT_VISIBLE_CONCEPTS, concepts.length)} of ${concepts.length} concepts.`}
         </div>
       )}
 
@@ -195,12 +205,12 @@ export function ConceptsPanel() {
             </div>
           );
         })}
-        {!ready && (
+        {!surfaceReady && (
           <div style={{ color: '#777', fontSize: '0.82rem', marginTop: 40, lineHeight: 1.6 }}>
             Concepts are blocked until the project map has been built from the start screen.
           </div>
         )}
-        {ready && concepts.length === 0 && (
+        {surfaceReady && concepts.length === 0 && (
           <div style={{ color: '#444', fontSize: '0.82rem', marginTop: 40 }}>
             No concepts yet. Scan the folder and build the project map first.
           </div>

@@ -48,7 +48,6 @@ export async function POST(req: NextRequest) {
     .filter((file): file is { relativePath: string; size: number } =>
       Boolean(file.relativePath && shouldAcceptUploadPath(file.relativePath) && Number.isFinite(file.size) && file.size > 0)
     );
-
   const oversizedCount = rawFiles.filter((file) => file.size > WEB_UPLOAD_MAX_FILE_BYTES).length;
   const files = rawFiles.filter((file) => file.size <= WEB_UPLOAD_MAX_FILE_BYTES);
 
