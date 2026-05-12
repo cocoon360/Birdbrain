@@ -271,7 +271,8 @@ export function getEntities(type?: string, limit = 24): EntityRow[] {
       COALESCE(SUM(em.match_count), 0) AS mention_count,
       COUNT(DISTINCT em.document_id) AS document_count,
       COUNT(DISTINCT CASE WHEN d.status = 'canon' THEN em.document_id END) AS canon_docs,
-      COUNT(DISTINCT CASE WHEN d.status = 'working' THEN em.document_id END) AS working_docs
+      COUNT(DISTINCT CASE WHEN d.status = 'working' THEN em.document_id END) AS working_docs,
+      COUNT(DISTINCT CASE WHEN d.status IN ('canon', 'working', 'active') THEN em.document_id END) AS current_docs
     FROM entities e
     LEFT JOIN entity_mentions em ON em.entity_id = e.id
     LEFT JOIN documents d ON d.id = em.document_id
@@ -284,7 +285,7 @@ export function getEntities(type?: string, limit = 24): EntityRow[] {
 
   sql += `
     GROUP BY e.id
-    ORDER BY mention_count DESC, canon_docs DESC, e.name ASC
+    ORDER BY document_count DESC, current_docs DESC, canon_docs DESC, working_docs DESC, mention_count DESC, e.name ASC
     LIMIT ?
   `;
   params.push(limit);
@@ -1007,7 +1008,8 @@ export function getOntologyConceptRows(type?: string, limit = 100): EntityRow[] 
       COALESCE(SUM(em.match_count), 0) AS mention_count,
       COUNT(DISTINCT em.document_id) AS document_count,
       COUNT(DISTINCT CASE WHEN d.status = 'canon' THEN em.document_id END) AS canon_docs,
-      COUNT(DISTINCT CASE WHEN d.status = 'working' THEN em.document_id END) AS working_docs
+      COUNT(DISTINCT CASE WHEN d.status = 'working' THEN em.document_id END) AS working_docs,
+      COUNT(DISTINCT CASE WHEN d.status IN ('canon', 'working', 'active') THEN em.document_id END) AS current_docs
     FROM ontology_concepts oc
     JOIN entities e ON e.slug = oc.slug
     LEFT JOIN entity_mentions em ON em.entity_id = e.id
@@ -1017,7 +1019,11 @@ export function getOntologyConceptRows(type?: string, limit = 100): EntityRow[] 
     sql += ' WHERE e.type = ?';
     params.push(type);
   }
-  sql += ' GROUP BY e.id, oc.summary ORDER BY mention_count DESC, canon_docs DESC, e.name ASC LIMIT ?';
+  sql += `
+    GROUP BY e.id, oc.summary
+    ORDER BY document_count DESC, current_docs DESC, canon_docs DESC, working_docs DESC, mention_count DESC, e.name ASC
+    LIMIT ?
+  `;
   params.push(limit);
   return getDb().prepare(sql).all(...params) as EntityRow[];
 }

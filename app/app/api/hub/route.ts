@@ -23,11 +23,8 @@ export async function GET(req: Request) {
     const ontologyReady = ontologyConcepts.length > 0;
     const allowLocalConcepts = !(process.env.VERCEL === '1' && ctx.source_kind === 'web-upload');
     const concepts = ontologyReady ? ontologyConcepts : allowLocalConcepts ? localConcepts : [];
-    const useGroundedTopConcepts = process.env.VERCEL === '1' && ctx.id !== 'demo_mode';
     const starterConcepts = ontologyReady
-      ? useGroundedTopConcepts
-        ? ontologyConcepts.slice(0, 9)
-        : getStarterLensConcepts(9)
+      ? getStarterLensConcepts(9)
       : concepts.slice(0, 9);
     return NextResponse.json({
       workspace: { id: ctx.id, name: ctx.name, folder_path: ctx.folder_path },
