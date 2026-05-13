@@ -261,6 +261,8 @@ function openDb(dbPath: string): Database.Database {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const db = new Database(dbPath);
   db.exec(SCHEMA);
+  migrateOntologyRuns(db);
+  migrateOntologyArtifacts(db);
   migrateEntities(db);
   migrateSynthesisCache(db);
   migrateSynthesisQueue(db);
@@ -320,6 +322,46 @@ export function closeAll() {
 // Additive, idempotent migrations for tables that existed before a column was
 // added to the canonical schema. CREATE TABLE IF NOT EXISTS will skip the new
 // column on existing DBs, so we add them here.
+function migrateOntologyRuns(db: Database.Database) {
+  const cols = db.prepare('PRAGMA table_info(ontology_runs)').all() as Array<{ name: string }>;
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('startup_mode')) {
+    db.exec("ALTER TABLE ontology_runs ADD COLUMN startup_mode TEXT NOT NULL DEFAULT 'automatic-cached'");
+  }
+  if (!names.has('overview_json')) {
+    db.exec('ALTER TABLE ontology_runs ADD COLUMN overview_json TEXT');
+  }
+  if (!names.has('summary_text')) {
+    db.exec('ALTER TABLE ontology_runs ADD COLUMN summary_text TEXT');
+  }
+  if (!names.has('error_text')) {
+    db.exec('ALTER TABLE ontology_runs ADD COLUMN error_text TEXT');
+  }
+  if (!names.has('completed_at')) {
+    db.exec('ALTER TABLE ontology_runs ADD COLUMN completed_at INTEGER');
+  }
+}
+
+function migrateOntologyArtifacts(db: Database.Database) {
+  const conceptCols = db.prepare('PRAGMA table_info(ontology_concepts)').all() as Array<{ name: string }>;
+  const conceptNames = new Set(conceptCols.map((c) => c.name));
+  if (!conceptNames.has('summary')) {
+    db.exec("ALTER TABLE ontology_concepts ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
+  }
+  if (!conceptNames.has('rationale')) {
+    db.exec("ALTER TABLE ontology_concepts ADD COLUMN rationale TEXT NOT NULL DEFAULT ''");
+  }
+  if (!conceptNames.has('created_at')) {
+    db.exec('ALTER TABLE ontology_concepts ADD COLUMN created_at INTEGER');
+  }
+
+  const lensCols = db.prepare('PRAGMA table_info(ontology_lenses)').all() as Array<{ name: string }>;
+  const lensNames = new Set(lensCols.map((c) => c.name));
+  if (!lensNames.has('order_index')) {
+    db.exec('ALTER TABLE ontology_lenses ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
 function migrateEntities(db: Database.Database) {
   const cols = db.prepare('PRAGMA table_info(entities)').all() as Array<{ name: string }>;
   const names = new Set(cols.map((c) => c.name));

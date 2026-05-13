@@ -187,7 +187,9 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
       </div>
       <p style={{ margin: '8px 0 12px', color: 'var(--text-dim)', fontSize: 12, lineHeight: 1.45 }}>
         Choose a project folder. Bird Brain uploads readable notes, docs, and source files while
-        skipping media, binaries, dependencies, and build folders. Per-file limit: {WEB_UPLOAD_MAX_FILE_MB} MB.
+        skipping media, binaries, dependencies, and build folders. Best with Markdown, TXT, DOCX,
+        HTML, and code; text-based PDFs may work, with richer PDF analysis planned later. Per-file
+        limit: {WEB_UPLOAD_MAX_FILE_MB} MB.
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <label style={{ ...uploadButtonStyle(busy), display: 'inline-block' }}>

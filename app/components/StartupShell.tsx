@@ -41,6 +41,11 @@ interface StartupStatusPayload {
     source_kind?: 'demo' | 'local' | 'web-upload';
   };
   stats?: CorpusStatsPayload;
+  concept_surface?: {
+    ready: boolean;
+    count: number;
+    starter_lens_count: number;
+  };
   starter_lenses: Array<{
     concept_slug: string;
     title: string;
@@ -52,6 +57,7 @@ interface StartupRebuildPayload {
   ok?: boolean;
   rebuilt?: boolean;
   status?: StartupStatusPayload['status'];
+  concept_surface?: StartupStatusPayload['concept_surface'];
   error?: string;
   hint?: string;
   steps?: string[];
@@ -201,9 +207,13 @@ export function StartupShell({
     return () => ac.abort();
   }, [workspace.id, fetchStartupStatus, initialMode]);
 
+  const canEnter = Boolean(status?.status?.ready && status.concept_surface?.ready);
+  const blocked = Boolean(status && status.status && !status.status.ready);
+  const summary = status?.status?.latest_run?.summary_text;
+
   useEffect(() => {
     if (!autoBegin || bootstrapping) return;
-    if (status?.status?.ready) {
+    if (canEnter) {
       onEnter();
       return;
     }
@@ -211,7 +221,7 @@ export function StartupShell({
     if (autoBeginTriggeredRef.current) return;
     autoBeginTriggeredRef.current = true;
     void begin();
-  }, [autoBegin, bootstrapping, status?.status?.ready, status?.status?.running]);
+  }, [autoBegin, bootstrapping, canEnter, status?.status?.running]);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,10 +253,6 @@ export function StartupShell({
     }, 3000);
     return () => window.clearInterval(timer);
   }, [status?.status?.running, busy, fetchStartupStatus]);
-
-  const canEnter = Boolean(status?.status?.ready);
-  const blocked = Boolean(status && status.status && !status.status.ready);
-  const summary = status?.status?.latest_run?.summary_text;
 
   async function refreshStatus() {
     return fetchStartupStatus();
@@ -309,7 +315,7 @@ export function StartupShell({
         next = rebuilt;
       }
       if (!next?.status) return;
-      if (next.status.ready) {
+      if (next.status.ready && next.concept_surface?.ready) {
         onEnter();
       } else if (activeStartupMode === 'manual') {
         setMessage('Project map is not ready yet. Rebuild it before entering Bird Brain.');
@@ -338,7 +344,7 @@ export function StartupShell({
     if (!res.ok) {
       setRebuildFailed(true);
       if (json.status && status) {
-        setStatus({ ...status, status: json.status });
+        setStatus({ ...status, status: json.status, concept_surface: json.concept_surface ?? status.concept_surface });
       }
       const parts = [json.error || 'Project map rebuild failed.'];
       if (json.hint?.trim()) parts.push(json.hint.trim());
@@ -348,11 +354,15 @@ export function StartupShell({
       return null;
     }
     if (json.status && status) {
-      const next = { ...status, status: json.status };
+      const next = { ...status, status: json.status, concept_surface: json.concept_surface ?? status.concept_surface };
       setStatus(next);
-      if (!json.status.ready) {
+      if (!json.status.ready || !next.concept_surface?.ready) {
         setRebuildFailed(true);
-        setMessage(projectMapUnavailableMessage(json.status));
+        setMessage(
+          json.status.ready
+            ? 'Project map finished, but no concepts were created. Try Build Overview again before entering the Hub.'
+            : projectMapUnavailableMessage(json.status)
+        );
         setBusy(false);
         return null;
       }
@@ -676,6 +686,7 @@ export function StartupShell({
             <>
               <ChecklistRow label="Folder scanned" ok={corpusIngestedOk} />
               <ChecklistRow label="Project map ready" ok={Boolean(status.status.ready)} />
+              <ChecklistRow label="Concepts ready" ok={Boolean(status.concept_surface?.ready)} />
               <ChecklistRow label="Project map stale" ok={Boolean(status.status.stale)} invert />
               <ChecklistRow label="Last run succeeded" ok={!status.status.failed} />
               {corpusDetail && (

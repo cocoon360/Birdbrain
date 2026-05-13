@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
+import Database from 'better-sqlite3';
 import { getServerSupabase, WEB_UPLOAD_BUCKET } from '@/lib/supabase/server';
-import { checkpointWorkspace } from '@/lib/db/database';
+import { checkpointWorkspace, closeWorkspace } from '@/lib/db/database';
 import {
   getWorkspace,
   listWorkspacesForSession,
@@ -26,6 +27,43 @@ export function workspaceDbStoragePath(workspaceId: string) {
 
 function isPersistableWorkspace(workspace: Pick<WorkspaceRecord | WorkspaceContext, 'source_kind' | 'owner_session_id'>) {
   return isHostedPersistenceEnabled() && workspace.source_kind === 'web-upload' && Boolean(workspace.owner_session_id);
+}
+
+function tempDbPath(dbPath: string, label: string) {
+  return `${dbPath}.${label}.${process.pid}.${Date.now()}.tmp`;
+}
+
+function sqliteFileIsValid(dbPath: string) {
+  if (!fs.existsSync(dbPath)) return false;
+  let db: Database.Database | null = null;
+  try {
+    db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const result = db.pragma('quick_check', { simple: true });
+    return result === 'ok';
+  } catch {
+    return false;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // best-effort validation cleanup
+    }
+  }
+}
+
+function checkpointSqliteFile(dbPath: string) {
+  if (!fs.existsSync(dbPath)) return;
+  let db: Database.Database | null = null;
+  try {
+    db = new Database(dbPath);
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // best-effort checkpoint cleanup
+    }
+  }
 }
 
 export async function hydrateSessionWorkspaces(sessionId: string | null) {
@@ -57,9 +95,12 @@ export async function persistSessionWorkspaces(sessionId: string | null) {
   });
 }
 
-export async function hydrateWorkspaceDb(workspace: WorkspaceRecord | WorkspaceContext) {
+export async function hydrateWorkspaceDb(
+  workspace: WorkspaceRecord | WorkspaceContext,
+  options: { force?: boolean } = {}
+) {
   if (!isPersistableWorkspace(workspace)) return;
-  if (fs.existsSync(workspace.db_path)) return;
+  if (!options.force && sqliteFileIsValid(workspace.db_path)) return;
 
   const dbStoragePath = workspace.db_storage_path || workspaceDbStoragePath(workspace.id);
   const supabase = getServerSupabase();
@@ -67,7 +108,19 @@ export async function hydrateWorkspaceDb(workspace: WorkspaceRecord | WorkspaceC
   if (error || !data) return;
 
   fs.mkdirSync(path.dirname(workspace.db_path), { recursive: true });
-  fs.writeFileSync(workspace.db_path, Buffer.from(await data.arrayBuffer()));
+  const tmp = tempDbPath(workspace.db_path, 'hydrate');
+  try {
+    fs.writeFileSync(tmp, Buffer.from(await data.arrayBuffer()));
+    if (!sqliteFileIsValid(tmp)) {
+      throw new Error(`Persisted workspace database failed integrity check: ${workspace.id}`);
+    }
+    closeWorkspace(workspace.id);
+    fs.renameSync(tmp, workspace.db_path);
+  } finally {
+    if (fs.existsSync(tmp)) {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
 }
 
 export async function persistWorkspaceDb(workspace: WorkspaceRecord | WorkspaceContext | string) {
@@ -76,10 +129,25 @@ export async function persistWorkspaceDb(workspace: WorkspaceRecord | WorkspaceC
   if (!fs.existsSync(record.db_path)) return;
 
   checkpointWorkspace(record.id);
+  checkpointSqliteFile(record.db_path);
+  if (!sqliteFileIsValid(record.db_path)) {
+    throw new Error(`Workspace database failed integrity check before upload: ${record.id}`);
+  }
+  const tmp = tempDbPath(record.db_path, 'persist');
   const dbStoragePath = record.db_storage_path || workspaceDbStoragePath(record.id);
   const supabase = getServerSupabase();
-  await supabase.storage.from(WEB_UPLOAD_BUCKET).upload(dbStoragePath, fs.readFileSync(record.db_path), {
-    contentType: 'application/vnd.sqlite3',
-    upsert: true,
-  });
+  try {
+    fs.copyFileSync(record.db_path, tmp);
+    if (!sqliteFileIsValid(tmp)) {
+      throw new Error(`Workspace database snapshot failed integrity check before upload: ${record.id}`);
+    }
+    await supabase.storage.from(WEB_UPLOAD_BUCKET).upload(dbStoragePath, fs.readFileSync(tmp), {
+      contentType: 'application/vnd.sqlite3',
+      upsert: true,
+    });
+  } finally {
+    if (fs.existsSync(tmp)) {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
 }

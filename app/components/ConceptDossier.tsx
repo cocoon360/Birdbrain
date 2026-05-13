@@ -58,6 +58,9 @@ type Span =
 
 type DossierViewMode = 'primary' | 'spanify';
 
+const DOSSIER_READY_POLL_ATTEMPTS = 10;
+const DOSSIER_READY_POLL_DELAY_MS = 1500;
+
 interface DossierError {
   code: string;
   message: string;
@@ -129,6 +132,7 @@ export function ConceptDossier() {
   const [queueActivity, setQueueActivity] = useState<'idle' | 'status' | 'generating'>('idle');
   const [exportStatus, setExportStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const exportStatusTimer = useRef<number | null>(null);
+  const processedPendingKeys = useRef<Set<string>>(new Set());
   const [dossierViewMode, setDossierViewMode] = useState<DossierViewMode>(() => {
     if (typeof window === 'undefined') return 'primary';
     return window.localStorage.getItem('birdbrain.dossierViewMode') === 'spanify'
@@ -202,31 +206,72 @@ export function ConceptDossier() {
 
   useEffect(() => {
     if (!conceptSlug || requestMode !== 'queued' || !data?.pending) return;
-    const tick = async () => {
+    const pendingKey = [
+      workspaceId ?? 'default',
+      conceptSlug,
+      branchContext.branchId ?? '',
+      branchContext.fromSlug ?? '',
+      branchContext.rootSlug ?? '',
+      emergedCandidateName ?? '',
+    ].join('|');
+    if (processedPendingKeys.current.has(pendingKey)) return;
+    processedPendingKeys.current.add(pendingKey);
+    let cancelled = false;
+    const runOnce = async () => {
       try {
+        setQueueActivity('generating');
+        const processRes = await fetch(workspaceApiPath('/api/queue/process', workspaceId, {
+          mode: 'queued',
+          limit: '1',
+          slug: conceptSlug,
+          ...(branchContext.fromSlug ? { from: branchContext.fromSlug } : {}),
+          ...(branchContext.rootSlug ? { root: branchContext.rootSlug } : {}),
+        }), { method: 'POST' });
+        const processJson = (await processRes.json().catch(() => null)) as
+          | { errors?: Array<{ message?: string }> }
+          | null;
+        if (!processRes.ok || processJson?.errors?.length) {
+          throw new Error(processJson?.errors?.[0]?.message || `Queue processing failed (${processRes.status})`);
+        }
+        if (cancelled) return;
         setQueueActivity('status');
-        const pendingRes = await fetch(workspaceApiPath('/api/dossier/pending', workspaceId, { mode: 'queued' }), { cache: 'no-store' });
-        const pendingBody = (await pendingRes.json()) as { pending?: Array<unknown> };
-        const hasPending = (pendingBody.pending?.length ?? 0) > 0;
-        if (hasPending) {
-          setQueueActivity('generating');
-          await fetch(workspaceApiPath('/api/queue/process', workspaceId, { mode: 'queued', limit: '1' }), { method: 'POST' });
-        } else {
+        let latest: DossierData | null = null;
+        for (let attempt = 0; attempt < DOSSIER_READY_POLL_ATTEMPTS; attempt += 1) {
+          if (attempt > 0) {
+            await delay(DOSSIER_READY_POLL_DELAY_MS);
+          }
+          if (cancelled) return;
+          const res = await fetch(`${buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName)}&t=${Date.now()}`);
+          if (!res.ok) {
+            throw new Error(`Dossier refresh failed (${res.status})`);
+          }
+          latest = (await res.json()) as DossierData;
+          if (cancelled) return;
+          setData(latest);
+          markBranchStatus(conceptSlug, dossierBranchLooksPending(latest) ? 'pending' : 'ready');
+          if (latest.paragraph && !latest.pending) {
+            setQueueActivity('idle');
+            return;
+          }
+        }
+        if (latest) {
+          setData(latest);
+          markBranchStatus(conceptSlug, dossierBranchLooksPending(latest) ? 'pending' : 'ready');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError({
+            code: 'queue-processing-failed',
+            message: err instanceof Error ? err.message : 'Could not finish generating this dossier.',
+          });
           setQueueActivity('idle');
         }
-        const res = await fetch(buildDossierUrl(conceptSlug, requestMode, branchContext, effectiveFork, workspaceId, emergedCandidateName));
-        const next = (await res.json()) as DossierData;
-        setData(next);
-        markBranchStatus(conceptSlug, dossierBranchLooksPending(next) ? 'pending' : 'ready');
-      } catch {
-        setQueueActivity('idle');
       }
     };
-    void tick();
-    const timer = window.setInterval(tick, 3500);
+    void runOnce();
     return () => {
+      cancelled = true;
       setQueueActivity('idle');
-      window.clearInterval(timer);
     };
   }, [
     conceptSlug,
@@ -424,7 +469,7 @@ export function ConceptDossier() {
             <button
               type="button"
               onClick={() => setDossierViewMode('primary')}
-              title="Dossier: a slightly deeper hypertext version of the brief."
+              title="Dossier: generate a richer hypertext version."
               style={{
                 background: dossierViewMode === 'primary' ? '#1c1c1c' : 'transparent',
                 border: 'none',
@@ -460,7 +505,7 @@ export function ConceptDossier() {
             </button>
           </div>
           <span style={{ fontSize: '0.6rem', color: '#666', maxWidth: 280, lineHeight: 1.35 }}>
-            Dossier lightly deepens the brief. Lite only adds links.
+            Dossier generates this concept. Lite is faster when a brief exists.
           </span>
         </div>
       </div>
@@ -625,7 +670,6 @@ export function ConceptDossier() {
                   from: branchContext.fromSlug ?? undefined,
                   root: branchContext.rootSlug ?? undefined,
                   branch: branchContext.branchId ?? undefined,
-                  fork: effectiveFork === 'spanify' ? 'spanify' : undefined,
                 }),
               })
                 .then((r) => r.json())
@@ -798,6 +842,14 @@ function PendingBanner({
   const isAuth = error?.code === 'not-logged-in';
   const isMissing = error?.code === 'not-installed';
   const isDemoMode = error?.code === 'local-reader-mode' || error?.code === 'demo-mode-cache-miss';
+  const quietStatus =
+    queueActivity === 'generating'
+      ? pendingStage === 'precontext'
+        ? 'Generating the briefing now.'
+        : 'Generating the dossier now.'
+      : queueActivity === 'status'
+        ? 'Checking for the completed dossier.'
+        : 'Waiting for queued work.';
   const headline = isAuth
     ? 'CURSOR AGENT NOT LOGGED IN'
     : isMissing
@@ -834,15 +886,9 @@ function PendingBanner({
           {pendingStage === 'precontext'
             ? 'is building the brief first.'
             : 'already has its brief and is writing the dossier.'}{' '}
-          Bird Brain will keep processing it automatically while evidence stays visible below.{' '}
-          <span style={{ color: '#666' }}>
-            {queueActivity === 'generating'
-              ? pendingStage === 'precontext'
-                ? 'Generating the briefing now.'
-                : 'Generating the dossier now.'
-              : queueActivity === 'status'
-                ? 'Checking the queue.'
-                : 'Waiting for queued work.'}
+          Bird Brain will keep working automatically while evidence stays visible below.{' '}
+          <span aria-label={quietStatus} title={quietStatus}>
+            <PendingDots />
           </span>
         </>
       ) : (
@@ -934,6 +980,40 @@ function PendingBanner({
         </button>
       )}
     </div>
+  );
+}
+
+function PendingDots() {
+  return (
+    <>
+      <span
+        style={{
+          display: 'inline-flex',
+          gap: 4,
+          marginLeft: 4,
+          verticalAlign: 'middle',
+        }}
+      >
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            style={{
+              width: 5,
+              height: 5,
+              background: '#e74c9b',
+              opacity: 0.25,
+              animation: `bb-pulse 1.1s ${i * 0.15}s infinite ease-in-out`,
+            }}
+          />
+        ))}
+      </span>
+      <style>{`
+        @keyframes bb-pulse {
+          0%, 100% { opacity: 0.2; transform: translateY(0); }
+          50% { opacity: 1; transform: translateY(-2px); }
+        }
+      `}</style>
+    </>
   );
 }
 
@@ -1323,6 +1403,10 @@ function humanizeSlug(slug: string | null) {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function Stat({ label, value, color }: { label: string; value: number; color: string }) {

@@ -4,7 +4,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSupabase, WEB_UPLOAD_BUCKET, WEB_UPLOAD_MAX_BYTES, WEB_UPLOAD_MAX_FILE_BYTES } from '@/lib/supabase/server';
 import { safeUploadRelativePath, shouldAcceptUploadPath } from '@/lib/web-upload/filter';
 import { webUploadRoot } from '@/lib/web-upload/workspace';
-import { addWorkspace, cleanupExpiredWorkspaces } from '@/lib/workspaces/registry';
+import {
+  addWorkspace,
+  cleanupExpiredWorkspaces,
+  removeWorkspace,
+  removeWorkspaceFiles,
+  type WorkspaceRecord,
+} from '@/lib/workspaces/registry';
 import { withWorkspaceId } from '@/lib/workspaces/context';
 import { runIngestion } from '@/lib/ingest/ingest';
 import {
@@ -102,6 +108,19 @@ export async function POST(req: NextRequest) {
       return result;
     });
 
+    if (stats.total === 0 || stats.entities_seeded === 0) {
+      await cleanupBrokenWorkspace(workspace, sessionId);
+      const res = NextResponse.json(
+        {
+          error:
+            'This folder uploaded, but Bird Brain could not find enough readable project text to build concepts from it. Try a folder with Markdown, TXT, HTML, DOCX, or code files.',
+        },
+        { status: 400 }
+      );
+      setWorkspaceSessionCookie(res, sessionId);
+      return res;
+    }
+
     await removeSupabaseUploadPrefix(bucket, storagePrefix);
     await persistWorkspaceDb(workspace);
     await persistSessionWorkspaces(sessionId);
@@ -125,6 +144,13 @@ export async function POST(req: NextRequest) {
     setWorkspaceSessionCookie(res, sessionId);
     return res;
   }
+}
+
+async function cleanupBrokenWorkspace(workspace: WorkspaceRecord, sessionId: string | null) {
+  removeWorkspace(workspace.id);
+  removeWorkspaceFiles(workspace);
+  await cleanupSupabaseUploadsForWorkspaces([workspace]);
+  await persistSessionWorkspaces(sessionId);
 }
 
 function safeWorkspaceName(name?: string) {

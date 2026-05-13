@@ -3,10 +3,10 @@ import {
   clearGeneratedArtifacts,
   clearStaleGeneratedArtifacts,
   completeOntologyRun,
-  enqueueSynthesis,
   failOntologyRun,
   getEntities,
   getEntityBySlug,
+  getConceptSurfaceStatus,
   getProjectMeta,
   getStartupStatus,
   replaceOntologyArtifacts,
@@ -114,7 +114,6 @@ export async function rebuildOntology(
       summaryText: overview.project_summary,
       overviewJson: JSON.stringify(overview),
     });
-    queueStarterLensWarmup(lenses);
     setProjectMetaValue('ontology_last_success_signature', corpusSignature);
     return { runId, overview, concepts, lenses };
   } catch (error) {
@@ -130,7 +129,10 @@ function shouldRequireAiOntology() {
 }
 
 export function statusNeedsRequiredAiRebuild(status: StartupStatus) {
-  return shouldRequireAiOntology() && isLocalFallbackRun(status.latest_run);
+  if (!shouldRequireAiOntology()) return false;
+  if (isLocalFallbackRun(status.latest_run)) return true;
+  if (status.ready && !getConceptSurfaceStatus().ready) return true;
+  return false;
 }
 
 function isLocalFallbackRun(run: StartupStatus['latest_run']) {
@@ -923,24 +925,6 @@ function syncRuntimeOntologyConcepts(concepts: OntologyConceptRow[]) {
       }
     }
   })();
-}
-
-function queueStarterLensWarmup(lenses: StarterLensRow[]) {
-  const seen = new Set<string>();
-  for (const lens of lenses) {
-    if (seen.has(lens.concept_slug)) continue;
-    seen.add(lens.concept_slug);
-    const entity = getEntityBySlug(lens.concept_slug);
-    if (!entity) continue;
-    // Warm the queued lane for first-stop concepts so their precontext +
-    // dossier prose can be backfilled without waiting for a manual regenerate.
-    enqueueSynthesis({
-      entityId: entity.id,
-      contextSlug: null,
-      rootSlug: entity.slug,
-      profile: 'queued',
-    });
-  }
 }
 
 function safeJsonArray(value: string): string[] {

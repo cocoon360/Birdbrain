@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   claimPendingQueue,
+  claimPendingQueueForSlug,
   markQueueDone,
   markQueuePending,
+  getEntityBySlug,
   getQueueStats,
   getStartupStatus,
   getProjectMeta,
@@ -24,9 +26,56 @@ export async function POST(req: NextRequest) {
     const search = req.nextUrl.searchParams;
     const limit = Math.max(1, Math.min(3, Number(search.get('limit') ?? '1')));
     const profile = search.get('mode') === 'live' ? 'live' : 'queued';
-    const claimed = claimPendingQueue(limit, profile);
+    const slug = search.get('slug')?.trim();
+    const fromSlug = search.get('from');
+    const rootSlug = search.get('root');
+    const claimed = slug ? claimPendingQueueForSlug(slug, profile) : claimPendingQueue(limit, profile);
 
     if (!claimed.length) {
+      if (slug) {
+        const entity = getEntityBySlug(slug);
+        if (!entity) {
+          return NextResponse.json(
+            {
+              processed: 0,
+              claimed: 0,
+              errors: [{ slug, message: 'Concept not found' }],
+              queue: getQueueStats(profile),
+            },
+            { status: 404 }
+          );
+        }
+        try {
+          await synthesizeForSlug(slug, {
+            profile: profile as 'live' | 'queued',
+            fromSlug,
+            rootSlug,
+          });
+          markQueueDone(entity.id, profile);
+          return NextResponse.json({
+            processed: 1,
+            claimed: 0,
+            direct: true,
+            queue: getQueueStats(profile),
+          });
+        } catch (err) {
+          markQueuePending(entity.id, profile);
+          return NextResponse.json(
+            {
+              processed: 0,
+              claimed: 0,
+              errors: [
+                {
+                  slug,
+                  message: err instanceof Error ? err.message : 'Unknown queue processing error',
+                },
+              ],
+              queue: getQueueStats(profile),
+            },
+            { status: 500 }
+          );
+        }
+      }
       return NextResponse.json({
         processed: 0,
         claimed: 0,

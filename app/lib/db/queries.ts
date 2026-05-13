@@ -703,6 +703,12 @@ export interface StartupStatus {
   latest_run: OntologyRunRow | null;
 }
 
+export interface ConceptSurfaceStatus {
+  ready: boolean;
+  count: number;
+  starter_lens_count: number;
+}
+
 const ONTOLOGY_RUN_STUCK_AFTER_SECONDS = 15 * 60;
 
 export function getLatestOntologyRun(): OntologyRunRow | null {
@@ -748,6 +754,33 @@ export function getStartupStatus(): StartupStatus {
     current_corpus_signature: current,
     ontology_corpus_signature: latestSig,
     latest_run: latest,
+  };
+}
+
+export function getConceptSurfaceStatus(): ConceptSurfaceStatus {
+  const conceptCount = (
+    getDb()
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM ontology_concepts oc
+         JOIN entities e ON e.slug = oc.slug`
+      )
+      .get() as { n: number }
+  ).n;
+  const starterLensCount = (
+    getDb()
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM ontology_lenses ol
+         JOIN ontology_concepts oc ON oc.slug = ol.concept_slug
+         JOIN entities e ON e.slug = oc.slug`
+      )
+      .get() as { n: number }
+  ).n;
+  return {
+    ready: conceptCount > 0,
+    count: conceptCount,
+    starter_lens_count: starterLensCount,
   };
 }
 
@@ -1289,6 +1322,28 @@ export function claimPendingQueue(limit = 1, profile = 'queued'): QueueEntry[] {
       claimed.push({ ...row, status: 'processing' });
     }
     return claimed;
+  })();
+}
+
+export function claimPendingQueueForSlug(slug: string, profile = 'queued'): QueueEntry[] {
+  const db = getDb();
+  return db.transaction(() => {
+    const row = db
+      .prepare(
+        `SELECT q.id, q.entity_id, q.context_slug, q.root_slug, q.profile, q.requested_at, q.status,
+                e.slug, e.name, e.type
+         FROM synthesis_queue q
+         JOIN entities e ON e.id = q.entity_id
+         WHERE q.status IN ('pending', 'processing') AND q.profile = ? AND e.slug = ?
+         LIMIT 1`
+      )
+      .get(profile, slug) as QueueEntry | undefined;
+    if (!row) return [];
+    db.prepare(`UPDATE synthesis_queue SET status = 'processing' WHERE entity_id = ? AND profile = ?`).run(
+      row.entity_id,
+      row.profile
+    );
+    return [{ ...row, status: 'processing' }];
   })();
 }
 

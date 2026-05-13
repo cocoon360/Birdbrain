@@ -349,30 +349,9 @@ export async function POST(
       deleteSynthesisCacheForSlug(slug);
     }
 
-    if (profile === 'queued') {
-      enqueueSynthesis({
-        entityId: concept.id,
-        contextSlug: fromSlug,
-        rootSlug,
-        profile: 'queued',
-      });
-      return NextResponse.json({
-        concept,
-        precontext: null,
-        pending: true,
-        pending_stage: 'precontext',
-        profile,
-        paragraph: null,
-        error: null,
-        evidence,
-        related,
-        possible_conflicts,
-      });
-    }
-
     try {
       const fresh = await synthesizeForSlug(slug, {
-        profile: 'live',
+        profile,
         fromSlug,
         rootSlug,
         variant: synthesisVariant,

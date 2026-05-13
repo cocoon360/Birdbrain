@@ -71,21 +71,62 @@ interface HubData {
   emerged: Emerged[];
 }
 
-export function HubPanel() {
+interface HubErrorPayload {
+  error?: string | { code?: string; message?: string };
+}
+
+export function HubPanel({ onProjectMapUnavailable }: { onProjectMapUnavailable?: () => void } = {}) {
   const { openConcept, branches, openBranch } = useDossier();
   const workspace = useWorkspace();
   const [data, setData] = useState<HubData | null>(null);
+  const [error, setError] = useState<string>('');
+  const [loading, setLoading] = useState(true);
   const [showAllConcepts, setShowAllConcepts] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const params = new URLSearchParams({ ws: workspace.id });
+    setLoading(true);
+    setError('');
+    setData(null);
+    setShowAllConcepts(false);
     fetch(`/api/hub?${params.toString()}`, {
       headers: { 'x-birdbrain-workspace': workspace.id },
       cache: 'no-store',
     })
-      .then((r) => r.json())
-      .then(setData);
+      .then(async (r) => {
+        const json = (await r.json().catch(() => null)) as HubData | HubErrorPayload | null;
+        if (!r.ok) {
+          const message = readHubErrorMessage(json) || `Could not load Hub (${r.status}).`;
+          throw new Error(message);
+        }
+        if (!isHubData(json)) {
+          throw new Error('Hub response was incomplete. Reopen this workspace from the picker.');
+        }
+        return json;
+      })
+      .then((json) => {
+        if (cancelled) return;
+        setData(json);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Could not load this workspace.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [workspace.id]);
+
+  useEffect(() => {
+    if (!data || !onProjectMapUnavailable) return;
+    if (!data.startup?.ready || !data.concept_surface?.ready) {
+      onProjectMapUnavailable();
+    }
+  }, [data, onProjectMapUnavailable]);
 
   const starterConcepts = data?.concepts ?? [];
   const allConcepts = data?.all_concepts ?? starterConcepts;
@@ -110,6 +151,39 @@ export function HubPanel() {
           Snapshot of ingested material: document counts by folder-derived status, drift alerts, and
           starter lenses. Click a concept to open its dossier.
         </p>
+        {error && (
+          <div
+            className="metro-surface"
+            style={{
+              marginTop: 12,
+              marginBottom: 18,
+              maxWidth: 620,
+              padding: '12px 14px',
+              color: '#e74c9b',
+              fontSize: 14,
+              lineHeight: 1.55,
+              borderStyle: 'dashed',
+            }}
+          >
+            Bird Brain could not load this workspace cleanly. {error}
+          </div>
+        )}
+        {loading && !error && (
+          <div
+            className="metro-surface"
+            style={{
+              marginTop: 12,
+              marginBottom: 18,
+              maxWidth: 620,
+              padding: '10px 12px',
+              color: 'var(--text-dim)',
+              fontSize: 13,
+              lineHeight: 1.5,
+            }}
+          >
+            Loading hub snapshot...
+          </div>
+        )}
         {data?.startup?.summary_text && (
           <div
             className="metro-surface"
@@ -142,7 +216,7 @@ export function HubPanel() {
           </div>
       )}
 
-      {projectMapUnavailable && (
+      {projectMapUnavailable && !onProjectMapUnavailable && (
           <div
             className="metro-surface"
             style={{
@@ -244,7 +318,7 @@ export function HubPanel() {
           </>
       )}
 
-      {data && top.length === 0 && (
+      {data && top.length === 0 && !onProjectMapUnavailable && (
         <div
           className="metro-surface"
           style={{
@@ -402,4 +476,21 @@ function SectionHeader({
       {action}
     </div>
   );
+}
+
+function isHubData(value: HubData | HubErrorPayload | null): value is HubData {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<HubData>;
+  return Boolean(
+    candidate.meta &&
+      candidate.stats &&
+      Array.isArray(candidate.concepts) &&
+      Array.isArray(candidate.emerged)
+  );
+}
+
+function readHubErrorMessage(value: HubData | HubErrorPayload | null) {
+  if (!value || typeof value !== 'object' || !('error' in value)) return '';
+  if (typeof value.error === 'string') return value.error;
+  return value.error?.message || '';
 }

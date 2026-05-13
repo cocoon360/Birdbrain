@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
       enqueueSynthesis({
         entityId: entity.id,
         contextSlug: body.contextSlug ?? null,
+        rootSlug: entity.slug,
         profile: 'queued',
       });
       const hasSynthesis =

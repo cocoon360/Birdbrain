@@ -35,6 +35,7 @@ type IngestPhase =
 type OpenMode = 'last-opened' | 'web-upload';
 
 const INCLUDE_CODE_LS = 'birdbrain:include-code';
+const AUTO_BUILD_WORKSPACE_KEY = 'birdbrain:auto-build-workspace';
 
 const OPEN_MODE_COPY: Record<OpenMode, { title: string; description: string }> = {
   'last-opened': {
@@ -161,8 +162,7 @@ export function WorkspacePicker({
         router.push(`/w/${encodeURIComponent(ws.id)}`);
         return;
       }
-      const resume = ws.source_kind === 'web-upload' ? '?resume=1' : '';
-      router.push(`/w/${encodeURIComponent(ws.id)}${resume}`);
+      router.push(`/w/${encodeURIComponent(ws.id)}`);
     } finally {
       setBusyId(null);
     }
@@ -171,7 +171,12 @@ export function WorkspacePicker({
   const enterWorkspace = useCallback(
     (workspaceId: string) => {
       setPhase({ kind: 'idle' });
-      router.push(`/w/${encodeURIComponent(workspaceId)}?resume=1`);
+      try {
+        sessionStorage.setItem(AUTO_BUILD_WORKSPACE_KEY, workspaceId);
+      } catch {
+        // If sessionStorage is unavailable, the user can still click Build Overview.
+      }
+      router.push(`/w/${encodeURIComponent(workspaceId)}`);
     },
     [router]
   );

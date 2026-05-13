@@ -133,12 +133,21 @@ export async function withWorkspace<T>(
   await hydrateSessionWorkspaces(sessionId);
   const ctx = resolveWorkspaceContext(req);
   if (!ctx) return fn(null);
-  await hydrateWorkspaceDb(ctx);
+  const shouldPersist = shouldPersistWorkspaceDb(req);
+  await hydrateWorkspaceDb(ctx, { force: shouldPersist });
   touchWorkspace(ctx.id);
   const result = await als.run(ctx, () => runWithSecretRequest(req, () => Promise.resolve(fn(ctx))));
-  await persistWorkspaceDb(ctx);
+  if (shouldPersist) {
+    await persistWorkspaceDb(ctx);
+  }
   await persistSessionWorkspaces(ctx.owner_session_id);
   return result;
+}
+
+function shouldPersistWorkspaceDb(req: Request) {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return false;
+  return true;
 }
 
 // Variant used by long-running tasks (ingestion, ontology rebuild) that have
@@ -151,7 +160,7 @@ export async function withWorkspaceId<T>(
   ensureDemoModeWorkspace();
   const record = getWorkspace(workspaceId);
   if (!record) throw new Error(`Unknown workspace: ${workspaceId}`);
-  await hydrateWorkspaceDb(record);
+  await hydrateWorkspaceDb(record, { force: true });
   const ctx = toContext(record);
   const result = await als.run(ctx, () => Promise.resolve(fn(ctx)));
   await persistWorkspaceDb(ctx);
