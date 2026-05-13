@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  enqueueSynthesis,
   promoteCandidate,
   getSynthesisForSlug,
   getStartupStatus,
@@ -32,12 +31,6 @@ export async function POST(req: NextRequest) {
 
     try {
       const entity = promoteCandidate(body.phrase, body.contextSlug ?? null);
-      enqueueSynthesis({
-        entityId: entity.id,
-        contextSlug: body.contextSlug ?? null,
-        rootSlug: entity.slug,
-        profile: 'queued',
-      });
       const hasSynthesis =
         Boolean(getSynthesisForSlug(entity.slug, 'live')) ||
         Boolean(getSynthesisForSlug(entity.slug, 'queued'));

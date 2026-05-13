@@ -6,7 +6,6 @@ import {
   getRelatedEntities,
   getSynthesisForSlug,
   getProjectMeta,
-  enqueueSynthesis,
   getStartupStatus,
   deleteSynthesisCacheForSlug,
   deletePrecontextForSlug,
@@ -172,28 +171,6 @@ export async function GET(
       );
     }
 
-    if (profile === 'queued') {
-      enqueueSynthesis({
-        entityId: concept.id,
-        contextSlug: fromSlug ?? null,
-        rootSlug: rootSlug ?? null,
-        profile,
-      });
-      return NextResponse.json({
-        concept,
-        precontext,
-        pending: true,
-        pending_stage: precontext ? 'dossier' : 'precontext',
-        profile,
-        synthesis_variant: synthesisVariant,
-        paragraph: null,
-        error: null,
-        evidence,
-        related,
-        possible_conflicts,
-      });
-    }
-
     try {
       const fresh = await synthesizeForSlug(slug, {
         profile,
@@ -218,9 +195,10 @@ export async function GET(
     } catch (err) {
       const { code, message } = describeError(err);
       return NextResponse.json({
+        blocked: true,
         concept,
         precontext,
-        pending: true,
+        pending: false,
         pending_stage: precontext ? 'dossier' : 'precontext',
         profile,
         synthesis_variant: synthesisVariant,
@@ -360,7 +338,7 @@ export async function POST(
         concept,
         precontext: fresh.precontext,
         pending: false,
-        profile: 'live',
+        profile,
         synthesis_variant: synthesisVariant,
         paragraph: fresh.paragraph,
         generated_at: Math.floor(Date.now() / 1000),
@@ -373,11 +351,12 @@ export async function POST(
     } catch (err) {
       const { code, message } = describeError(err);
       return NextResponse.json({
+        blocked: true,
         concept,
         precontext: forkSpanify ? getPrecontextForSlug(slug) : null,
-        pending: true,
+        pending: false,
         pending_stage: forkSpanify ? 'dossier' : 'precontext',
-        profile: 'live',
+        profile,
         synthesis_variant: synthesisVariant,
         paragraph: null,
         error: { code, message },
