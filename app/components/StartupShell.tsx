@@ -452,7 +452,7 @@ export function StartupShell({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: space.md }}>
             <RobotBirdLogo size={32} />
-            <div className="metro-subtitle" style={{ color: 'var(--accent)' }}>
+            <div className="metro-subtitle" style={{ color: '#00d68f' }}>
               {workspaceName ? `bird brain · ${workspaceName.toLowerCase()}` : 'bird brain startup'}
             </div>
           </div>

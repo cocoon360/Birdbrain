@@ -249,7 +249,7 @@ export function WorkspacePicker({
           <div
             style={{
               fontSize: type.stamp,
-              color: 'var(--accent)',
+              color: '#00d68f',
               letterSpacing: '0.16em',
               fontWeight: 700,
               textTransform: 'uppercase',

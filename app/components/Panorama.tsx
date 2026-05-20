@@ -192,7 +192,7 @@ export function Panorama({
           <span
             style={{
               fontSize: type.stamp,
-              color: 'var(--accent)',
+              color: '#00d68f',
               fontWeight: 700,
               letterSpacing: '0.14em',
             }}
