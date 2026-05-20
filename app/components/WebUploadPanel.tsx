@@ -62,7 +62,12 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     }
 
     setBusy(true);
-    setMessage(`Selected ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'}. Filtering readable files...`);
+    const selectedPdfCount = selectedFiles.filter((file) => /\.pdf$/i.test(file.name || file.webkitRelativePath || '')).length;
+    setMessage(
+      selectedPdfCount > 0
+        ? `Selected ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'} including ${selectedPdfCount} PDF${selectedPdfCount === 1 ? '' : 's'}. Green fork will run GPT OCR on every PDF.`
+        : `Selected ${selectedFiles.length} file${selectedFiles.length === 1 ? '' : 's'}. Filtering readable files...`
+    );
     await waitForPaint();
 
     const selectedTotalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
@@ -97,9 +102,11 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
     }
 
     const workspaceName = getFolderName(files);
+    const acceptedPdfCount = files.filter((item) => /\.pdf$/i.test(item.relativePath)).length;
     setMessage(
-      `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ` +
-        `${filtered.skipped + oversizedFiles.length} skipped.`
+      acceptedPdfCount > 0
+        ? `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). GPT OCR will run on ${acceptedPdfCount} PDF${acceptedPdfCount === 1 ? '' : 's'} after upload. ${filtered.skipped + oversizedFiles.length} skipped.`
+        : `Preparing ${files.length} readable file${files.length === 1 ? '' : 's'} (${formatBytes(totalBytes)}). ${filtered.skipped + oversizedFiles.length} skipped.`
     );
     try {
       const sessionRes = await fetch('/api/web-upload/session', {
@@ -127,7 +134,7 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         onProgress: (done, total) => setMessage(`Uploading files... ${done}/${total}`),
       });
 
-      setMessage('Building temporary workspace...');
+      setMessage(acceptedPdfCount > 0 ? 'Building workspace with GPT OCR for PDFs...' : 'Building temporary workspace...');
       const processRes = await fetch('/api/web-upload/process', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -186,10 +193,9 @@ export function WebUploadPanel({ onOpenWorkspace }: { onOpenWorkspace: (workspac
         hosted browser upload
       </div>
       <p style={{ margin: '8px 0 12px', color: 'var(--text-dim)', fontSize: 12, lineHeight: 1.45 }}>
-        Choose a project folder. Bird Brain uploads readable notes, docs, and source files while
-        skipping media, binaries, dependencies, and build folders. Best with Markdown, TXT, DOCX,
-        HTML, and code; text-based PDFs may work, with richer PDF analysis planned later. Per-file
-        limit: {WEB_UPLOAD_MAX_FILE_MB} MB.
+        Choose a project folder. This green OCR fork uploads readable notes, docs, source files,
+        and PDFs. Every PDF is sent through the hosted GPT OCR path; the old lightweight PDF parser
+        is disabled in this build. Per-file limit: {WEB_UPLOAD_MAX_FILE_MB} MB.
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <label style={{ ...uploadButtonStyle(busy), display: 'inline-block' }}>

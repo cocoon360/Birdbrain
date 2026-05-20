@@ -75,6 +75,10 @@ export async function POST(req: NextRequest) {
     return res;
   }
   const storagePrefix = `uploads/${uploadId}`;
+  const pdfCount = files.filter((file) => /\.pdf$/i.test(file.relativePath)).length;
+  if (pdfCount > 0) {
+    console.log(`[pdf-ocr-fork] Upload contains ${pdfCount} PDF${pdfCount === 1 ? '' : 's'}; ingest will use GPT OCR only for PDF parsing.`);
+  }
 
   try {
     const supabase = getServerSupabase();

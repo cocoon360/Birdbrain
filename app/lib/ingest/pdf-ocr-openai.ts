@@ -31,6 +31,7 @@ export async function extractPdfWithOpenAI(absPath: string): Promise<{ title: st
 
   const model = hostedOpenAIModel(engineConfig.model);
   const pdfBytes = fs.readFileSync(absPath);
+  console.log(`[pdf-ocr-fork] GPT OCR starting for ${path.basename(absPath)} (${Math.round(pdfBytes.byteLength / 1024)} KB) using ${model}`);
   const fileData = `data:application/pdf;base64,${pdfBytes.toString('base64')}`;
   const res = await fetch(RESPONSES_ENDPOINT, {
     method: 'POST',
@@ -83,6 +84,7 @@ export async function extractPdfWithOpenAI(absPath: string): Promise<{ title: st
   if (!extracted) {
     throw new Error(`OpenAI PDF OCR returned no readable text for ${path.basename(absPath)}.`);
   }
+  console.log(`[pdf-ocr-fork] GPT OCR completed for ${path.basename(absPath)} (${extracted.length} chars)`);
 
   return {
     title,
